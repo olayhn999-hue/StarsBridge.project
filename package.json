@@ -1,0 +1,12 @@
+{
+  "name": "starbridge-bot",
+  "type": "module",
+  "scripts": {
+    "start": "node telegram-stars-bot.mjs"
+  },
+  "dependencies": {
+    "@ton/core": "^0.59.0",
+    "@ton/crypto": "^3.3.0",
+    "@ton/ton": "^15.0.0"
+  }
+}
