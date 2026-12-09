@@ -1,4 +1,7 @@
 import http from 'http';
+import crypto from 'crypto';
+import { Address ... } from '@ton/core';
+...
 http.createServer((req, res) => {
   res.writeHead(200);
   res.end('StarBridge Bot is running 24/24');
