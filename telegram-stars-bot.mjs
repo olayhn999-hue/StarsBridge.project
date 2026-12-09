@@ -914,15 +914,4 @@ async function poll() {
 }
 
 console.log('Automated Telegram Stars (XTR) + Direct TON Wallet Bot running...');
-// ===== 🦇 FIXED - باتمان + تقييم - نسخ و لصق برك =====
-const _batmanMap2 = {};
-const _oldFetch3 = fetch;
-globalThis.fetch = async (...args) => {
-  try {
-    const url = String(args[0] || "");
-    const opts = args[1] || {};
-    // 1) كان البوت باش يبعث "قيمني"، نبدلوها بسؤال باتمان
-    if (url.includes("sendMessage") && opts.body) {
-      const body = JSON.parse(opts.body);
-      if (typeof body.text === "string" && body.text.includes("قيمني")) {
 poll();
