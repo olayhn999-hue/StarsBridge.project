@@ -1,7 +1,6 @@
 import http from 'http';
 import crypto from 'crypto';
-import { Address ... } from '@ton/core';
-...
+import { Address, beginCell, internal, SendMode, toNano } from '@ton/core';
 http.createServer((req, res) => {
   res.writeHead(200);
   res.end('StarBridge Bot is running 24/24');
@@ -12,9 +11,6 @@ http.createServer((req, res) => {
 //   TELEGRAM_BOT_TOKEN="..." \
 //   PAYOUT_TON_MNEMONIC="word1 word2 ... (12 or 24 words)" \
 //   node telegram-stars-bot.mjs
-
-import crypto from 'crypto';
-import { Address, beginCell, internal, SendMode, toNano } from '@ton/core';
 import { deriveEd25519Path, keyPairFromSeed, mnemonicToPrivateKey, mnemonicValidate } from '@ton/crypto';
 import { JettonMaster, TonClient, WalletContractV5R1 } from '@ton/ton';
 
