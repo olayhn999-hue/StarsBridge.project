@@ -915,3 +915,37 @@ async function poll() {
 
 console.log('Automated Telegram Stars (XTR) + Direct TON Wallet Bot running...');
 poll();
+// ===== 🦇 BATMAN COUNTDOWN - زينة برك - الصق في الآخر =====
+const BATMAN_STEPS = [
+  { text: "🦇 باتمان استلم طلبك...", num: "🔟" },
+  { text: "🦇 باتمان طاير باش يجيب فلوسك...", num: "9️⃣" },
+  { text: "🦇 باتمان وصل للبنك...", num: "8️⃣" },
+  { text: "🦇 باتمان قاعد يجهز في فلوسك...", num: "7️⃣" },
+  { text: "🦇 باتمان تغلب على الأشرار...", num: "6️⃣" },
+  { text: "🦇 باتمان خارج من البنك...", num: "5️⃣" },
+  { text: "🦇 باتمان في الطريق ليك...", num: "4️⃣" },
+  { text: "🦇 قربنا نوصلو...", num: "3️⃣" },
+  { text: "🦇 استعد يا بطل...", num: "2️⃣" },
+  { text: "🦇 هاو وصل...", num: "1️⃣" },
+  { text: "🦇 تمت المهمة بنجاح!", num: "0️⃣" },
+];
+
+async function showBatmanCountdown(chatId) {
+  const token = process.env.BOT_TOKEN || BOT_TOKEN;
+  const api = `https://api.telegram.org/bot${token}`;
+  const send = async (text, msgId) => {
+    const url = msgId ? `${api}/editMessageText` : `${api}/sendMessage`;
+    const body = msgId
+      ? { chat_id: chatId, message_id: msgId, text }
+      : { chat_id: chatId, text };
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json();
+    return j.result?.message_id;
+  };
+  let msgId = await send(`${BATMAN_STEPS[0].text}\n\n${BATMAN_STEPS[0].num}`);
+  for (let i = 1; i < BATMAN_STEPS.length; i++) {
+    await new Promise(r => setTimeout(r, 900));
+    await send(`${BATMAN_STEPS[i].text}\n\n${BATMAN_STEPS[i].num}`, msgId);
+  }
+  await send("🦇 تم يا بطل! 💰\nفلوسك وصلت، شكرا لثقتك في StarBridge ❤️");
+}
