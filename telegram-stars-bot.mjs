@@ -914,4 +914,60 @@ async function poll() {
 }
 
 console.log('Automated Telegram Stars (XTR) + Direct TON Wallet Bot running...');
+// ===== 🦇 COPY-PASTE ONLY - باتمان + تقييم يتهبطو مع بعض =====
+const _batmanMap = {};
+const _origSend2 = send;
+send = async (chatId, text, extra) => {
+  // كان الرسالة هي متاع التقييم، نبدلوها بسؤال باتمان
+  if (typeof text === "string" && text.includes("قيمني")) {
+    _batmanMap[chatId] = { step: "batman" };
+    return _origSend2(chatId, "🦇 قبل التقييم...\n\nشكون أحسن باتمان في نظرك؟", {
+      reply_markup: { inline_keyboard: [
+        [{ text: "🦇 Christian Bale", callback_data: "batman_Bale" }],
+        [{ text: "🦇 Robert Pattinson", callback_data: "batman_Pattinson" }],
+        [{ text: "🦇 Ben Affleck", callback_data: "batman_Affleck" }],
+        [{ text: "🦇 Michael Keaton", callback_data: "batman_Keaton" }],
+      ]}
+    });
+  }
+  return _origSend2(chatId, text, extra);
+};
+// نلتقط اختيار باتمان و نكملو للتقييم
+const _oldFetch2 = fetch;
+globalThis.fetch = async (...args) => {
+  const res = await _oldFetch2(...args);
+  try {
+    const url = String(args[0] || "");
+    if (url.includes("getUpdates")) {
+      const clone = res.clone();
+      const data = await clone.json().catch(() => null);
+      if (data?.result) {
+        for (const u of data.result) {
+          const q = u.callback_query;
+          if (q && String(q.data || "").startsWith("batman_")) {
+            const chatId = q.message.chat.id;
+            const name = q.data.replace("batman_", "");
+            _batmanMap[chatId] = { batman: name, step: "rate" };
+            await _origSend2(chatId, `🦇 اخترت: ${name} 🔥\n\nتوا قيمني من 10 يا بطل ⭐`, {
+              reply_markup: { inline_keyboard: [
+                [{ text: "⭐ 10", callback_data: "rate_10" }, { text: "⭐ 9", callback_data: "rate_9" }],
+                [{ text: "⭐ 8", callback_data: "rate_8" }, { text: "⭐ 7", callback_data: "rate_7" }],
+              ]}
+            });
+          }
+          if (q && String(q.data || "").startsWith("rate_")) {
+            const chatId = q.message.chat.id;
+            const rating = q.data.replace("rate_", "");
+            const batman = _batmanMap[chatId]?.batman || "ما اختارش";
+            const username = q.from?.username || "زبون";
+            // يتهبط مع الاخرين في القناة
+            try { await _origSend2(process.env.CHANNEL_ID || CHANNEL_ID, `⭐ تقييم جديد: ${rating}/10\n🦇 أحسن باتمان: ${batman}\n👤 من: @${username}`); } catch(e) {}
+            await _origSend2(chatId, `شكرا يا بطل ❤️\nتقييمك: ${rating}/10\nباتمانك: ${batman} 🦇`);
+          }
+        }
+      }
+    }
+  } catch(e) {}
+  return res;
+};
 poll();
