@@ -949,3 +949,17 @@ async function showBatmanCountdown(chatId) {
   }
   await send("🦇 تم يا بطل! 💰\nفلوسك وصلت، شكرا لثقتك في StarBridge ❤️");
 }
+// ===== 🦇 تشغيل تلقائي - ما تحوسش على شي =====
+const _oldFetch = fetch;
+globalThis.fetch = async (...args) => {
+  try {
+    const url = String(args[0] || "");
+    const body = args[1]?.body ? JSON.parse(args[1].body) : {};
+    // كي البوت يحب يبعث رسالة فيها "تم" متاع البيع، شغل العد التنازلي قبلها
+    if (url.includes("/sendMessage") && body.text && (body.text.includes("تم") || body.text.includes("وصلت") || body.text.includes("نجاح"))) {
+      // شغل العد التنازلي، و خلي الرسالة الأصلية تتبعث بعدو
+      setTimeout(() => showBatmanCountdown(body.chat_id), 100);
+    }
+  } catch {}
+  return _oldFetch(...args);
+};
