@@ -911,3 +911,8 @@ async function poll() {
 
 console.log('Automated Telegram Stars (XTR) + Direct TON Wallet Bot running...');
 poll();
+import http from 'http';
+http.createServer((req, res) => {
+  res.writeHead(200);
+  res.end('StarBridge Bot is running 24/24');
+}).listen(process.env.PORT || 10000);
