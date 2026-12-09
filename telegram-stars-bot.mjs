@@ -925,8 +925,16 @@ globalThis.fetch = async (...args) => {
     if (url.includes("sendMessage") && opts.body) {
       const body = JSON.parse(opts.body);
       if (typeof body.text === "string" && body.text.includes("قيمني")) {
-        body.text = "🦇 قبل التقييم...\n\nشكون أحسن باتمان في نظرك؟";
-        body.reply_markup = { inline_keyboard: [
+        // يجي مع التقييم في نفس الرسالة
+body.text = body.text + "\n\n🦇 و شكون أحسن باتمان في نظرك؟";
+const oldKb = body.reply_markup?.inline_keyboard || [];
+body.reply_markup = { inline_keyboard: [
+  [{ text: "🦇 Christian Bale", callback_data: "batman_Bale" }],
+  [{ text: "🦇 Robert Pattinson", callback_data: "batman_Pattinson" }],
+  [{ text: "🦇 Ben Affleck", callback_data: "batman_Affleck" }],
+  [{ text: "🦇 Michael Keaton", callback_data: "batman_Keaton" }],
+  ...oldKb
+]};
           [{ text: "🦇 Christian Bale", callback_data: "batman_Bale" }],
           [{ text: "🦇 Robert Pattinson", callback_data: "batman_Pattinson" }],
           [{ text: "🦇 Ben Affleck", callback_data: "batman_Affleck" }],
