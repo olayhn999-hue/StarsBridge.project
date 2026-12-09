@@ -1,3 +1,8 @@
+import http from 'http';
+http.createServer((req, res) => {
+  res.writeHead(200);
+  res.end('StarBridge Bot is running 24/24');
+}).listen(process.env.PORT || 10000);
 // Standalone Tunisian Darija Telegram Stars P2P Bot (XTR Stars Invoice + Direct TON Wallet Payout)
 // Install deps once: npm install @ton/ton @ton/core @ton/crypto
 // Run:
@@ -911,8 +916,3 @@ async function poll() {
 
 console.log('Automated Telegram Stars (XTR) + Direct TON Wallet Bot running...');
 poll();
-import http from 'http';
-http.createServer((req, res) => {
-  res.writeHead(200);
-  res.end('StarBridge Bot is running 24/24');
-}).listen(process.env.PORT || 10000);
