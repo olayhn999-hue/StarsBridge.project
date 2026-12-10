@@ -54,7 +54,7 @@ const WALLETS = {
   "TRC20": "YOUR_TRC20_USDT_ADDRESS",
   "BEP20": "YOUR_BEP20_USDT_ADDRESS"
 };
-const SUPPORT_HANDLE = "@borhen2027";
+const SUPPORT_HANDLE = "@Litefor2k27";
 const ADMIN_CHAT_ID = process.env.TELEGRAM_ADMIN_CHAT_ID || "";
 const REVIEW_CHANNEL_INVITE_LINK = "https://t.me/StarsBridge_PROOFS";
 let reviewChannelChatId = process.env.REVIEW_CHANNEL_CHAT_ID || "@StarsBridge_PROOFS";
