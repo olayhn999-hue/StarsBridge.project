@@ -1,6 +1,6 @@
 {
   "name": "starsbridge-bot",
-  "version": "9.0.0",
+  "version": "10.0.0",
   "type": "module",
   "main": "telegram-stars-bot.mjs",
   "scripts": { "start": "node telegram-stars-bot.mjs" },
