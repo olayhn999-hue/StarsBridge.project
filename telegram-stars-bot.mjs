@@ -915,40 +915,51 @@ async function poll() {
 
 console.log('Automated Telegram Stars (XTR) + Direct TON Wallet Bot running...');
 poll();
-// ===== OVERRIDE : إلغاء USDT وتحويل الدفع لـ Gram / TON =====
-// لصّق هاذي في آخر الكود، هي باش تغلب على القديم
+// ===== PATCH FINAL : تحويل كل رسائل USDT لـ TON =====
+// لصّق هاذي في آخر الملف، قبل bot.launch() كان تنجم، ولا في الآخر عادي
 
-const TON_WALLET = "UQBy9eMlFRG9uaRIqlgFDVy3GWynmGvF51PBL1BrVMr_oeE-"; // حط عنوانك هنا
+const TON_PRICE_USD = 0.77;
 
-let USDT_ENABLED = false;
-let PAYMENT_CURRENCY = "TON"; // Gram = TON
-let TON_PRICE_USD = 0.77; // 1 TON = 0.77$
+// خريطة الأسعار القديمة -> الجديدة
+function convertText(text) {
+  if (!text) return text;
+  let t = String(text);
 
-const PRICES_USDT_BUY = { 50: 0.65, 100: 1.30, 200: 2.60, 500: 6.50 };
-const PRICES_USDT_SELL = { 50: 0.90, 100: 1.80, 200: 3.60, 500: 9.00 };
+  // تبديل الكلمات
+  t = t.replace(/USDT \(TON\)/g, "TON (Gram)");
+  t = t.replace(/USDT/g, "TON (Gram)");
+  t = t.replace(/عنوان محفظة.*TON \(Gram\)/g, "عنوان محفظة TON (Gram) متاعك (يبدأ بـ UQ)");
+  t = t.replace(/ابعت.*TON \(Gram\).*فقط/g, "ابعت عنوان محفظة TON (Gram) متاعك (يبدأ بـ UQ)");
 
-function usdtToTon(usdt) {
-  return Math.round((usdt / TON_PRICE_USD) * 100) / 100;
+  // تبديل الأسعار : 1 نجمة
+  t = t.replace(/0\.0126/g, "0.016");
+  t = t.replace(/1\.26/g, "1.64");
+  t = t.replace(/0\.65/g, "0.84");
+  t = t.replace(/1\.30/g, "1.69");
+  t = t.replace(/2\.60/g, "3.38");
+  t = t.replace(/6\.50/g, "8.44");
+  t = t.replace(/0\.90/g, "1.17");
+  t = t.replace(/1\.80/g, "2.34");
+  t = t.replace(/3\.60/g, "4.68");
+  t = t.replace(/9\.00/g, "11.69");
+
+  return t;
 }
 
-function getPriceTon(stars, isBuy = true) {
-  const prices = isBuy ? PRICES_USDT_BUY : PRICES_USDT_SELL;
-  return usdtToTon(prices[stars] || 0);
-}
+// اعتراض رسائل البوت
+try {
+  const _origSend = bot.telegram.sendMessage.bind(bot.telegram);
+  bot.telegram.sendMessage = async (chatId, text, extra) => {
+    return _origSend(chatId, convertText(text), extra);
+  };
 
-// إلغاء دالة الدفع القديمة
-function checkPaymentUsdt() {
-  return { ok: false, msg: "الدفع بالـ USDT تلغى، تو نخدمو كان بالـ Gram (TON)" };
-}
+  // كان تستعمل Telegraf، هاذي تعترض ctx.reply
+  const _origReply = bot.context.reply;
+  bot.context.reply = function(text, extra) {
+    return _origReply.call(this, convertText(text), extra);
+  };
 
-function getPaymentAddress() {
-  return TON_WALLET;
+  console.log("✅ PATCH TON شغال - كل USDT باش تتحول لـ TON");
+} catch (e) {
+  console.log("PATCH error:", e.message);
 }
-
-function getPaymentText(stars, isBuy = true) {
-  const ton = getPriceTon(stars, isBuy);
-  const action = isBuy ? "باش نبعثولك" : "ابعث";
-  return `السعر: ${ton} TON (Gram)\n${action} على هالعنوان:\n${TON_WALLET}\n\nما تبعثش USDT، كان TON برك.`;
-}
-
-console.log("✅ تم إلغاء USDT - الدفع تو بالـ Gram (TON) فقط");
