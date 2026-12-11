@@ -1,8 +1,11 @@
 {
   "name": "starsbridge-bot",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "main": "telegram-stars-bot.mjs",
   "scripts": { "start": "node telegram-stars-bot.mjs" },
-  "dependencies": {}
+  "dependencies": {
+    "@ton/ton": "^15.0.0",
+    "@ton/crypto": "^3.2.0"
+  }
 }
