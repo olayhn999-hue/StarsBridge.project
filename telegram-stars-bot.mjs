@@ -125,3 +125,4 @@ async function handleUpdate(u) {
   const user = getUser(from.id);
   if (text === "/start") {
     await api("setMyCommands", { commands: [{ command: "start", description: "القائمة الرئيسية
+poll();
