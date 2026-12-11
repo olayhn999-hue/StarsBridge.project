@@ -1,3 +1,27 @@
+import { TonClient, WalletContractV4, internal } from "@ton/ton";
+import { mnemonicToPrivateKey } from "@ton/crypto";
+import { toNano } from "@ton/ton";
+
+// دالة تبعث TON أوتوماتيك
+async function sendTonAuto(toAddress, amountTon) {
+  try {
+    const client = new TonClient({ endpoint: "https://toncenter.com/api/v2/jsonRPC" });
+    const mnemonic = (process.env.TON_MNEMONIC || "").split(" ");
+    const keyPair = await mnemonicToPrivateKey(mnemonic);
+    const wallet = WalletContractV4.create({ workchain: 0, publicKey: keyPair.publicKey });
+    const contract = client.open(wallet);
+    const seqno = await contract.getSeqno();
+    await contract.sendTransfer({
+      secretKey: keyPair.secretKey,
+      seqno,
+      messages: [internal({ to: toAddress, value: toNano(amountTon.toString()), bounce: false })]
+    });
+    return true;
+  } catch (e) {
+    console.log("sendTon error:", e.message);
+    return false;
+  }
+}
 // StarsBridge V3 - روابط أزرار + دفع بالفاتورة (Pay) موش هدية
 const TOKEN = process.env.BOT_TOKEN;
 const TON_WALLET = process.env.TON_WALLET || "UQxxx";
