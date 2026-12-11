@@ -1,4 +1,5 @@
-// StarBridge V4 - كامل : روابط أزرار + فاتورة Pay + إرسال TON أوتوماتيك
+// StarBridge V4 - كامل ...
+import { TonClient, ... Pay + إرسال TON أوتوماتيك
 import { TonClient, WalletContractV4, internal, toNano } from "@ton/ton";
 import { mnemonicToPrivateKey } from "@ton/crypto";
 
