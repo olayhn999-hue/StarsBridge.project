@@ -210,7 +210,7 @@ async function handleUpdate(u) {
       return send(chat_id, "✅ اخترت " + stars + " ⭐\nالمبلغ : " + amt + "\nالدفع : " + label + "\nالعنوان :\n" + addr + "\n\nابعث المبلغ وبعد ابعث Hash");
     }
     if (data.startsWith("game_")) {
-      return send(chat_id, "🎮 تواصل مع الدعم : https://t.me/StarsBridge_community");
+      return send(chat_id, "🎮 تواصل مع الدعم : https://@Litefor2k27");
     }
     return;
   }
