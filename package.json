@@ -1,12 +1,11 @@
 {
-  "name": "starbridge-bot",
-  "type": "module",
-  "scripts": {
-    "start": "node telegram-stars-bot.mjs"
-  },
+  "name": "starsbridge-bot",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": { "start": "node index.js" },
   "dependencies": {
-    "@ton/core": "^0.62.0",
-    "@ton/crypto": "^3.3.0",
-    "@ton/ton": "^15.0.0"
+    "telegraf": "^4.16.3",
+    "axios": "^1.7.0",
+    "dotenv": "^16.4.5"
   }
 }
