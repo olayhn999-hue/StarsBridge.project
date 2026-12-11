@@ -915,3 +915,48 @@ async function poll() {
 
 console.log('Automated Telegram Stars (XTR) + Direct TON Wallet Bot running...');
 poll();
+# ===== OVERRIDE : إلغاء USDT وتحويل الدفع لـ Gram / TON =====
+# لصّق هاذي في آخر الكود، هي باش تغلب على أي حاجة قديمة
+
+import math
+
+# حط هنا عنوان محفظة TON متاعك
+TON_WALLET = "UQBy9eMlFRG9uaRIqlgFDVy3GWynmGvF51PBL1BrVMr_oeE-"
+
+# إلغاء USDT نهائيا
+USDT_ENABLED = False
+PAYMENT_CURRENCY = "TON"  # Gram = TON
+TON_PRICE_USD = 0.77  # 1 TON = 0.77$ ، بدلو كل ما يتبدل السعر
+
+# الأسعار القديمة بالـ USDT -> نحولوهم لـ TON أوتوماتيك
+PRICES_USDT_BUY = {50: 0.65, 100: 1.30, 200: 2.60, 500: 6.50}
+PRICES_USDT_SELL = {50: 0.90, 100: 1.80, 200: 3.60, 500: 9.00}
+
+def usdt_to_ton(usdt_amount):
+    return round(usdt_amount / TON_PRICE_USD, 2)
+
+def get_price_ton(stars, is_buy=True):
+    prices = PRICES_USDT_BUY if is_buy else PRICES_USDT_SELL
+    usdt = prices.get(stars, 0)
+    return usdt_to_ton(usdt)
+
+# إلغاء دالة الدفع القديمة بالـ USDT
+def check_payment_usdt(*args, **kwargs):
+    return False, "الدفع بالـ USDT تلغى، تو نخدمو كان بالـ Gram (TON)"
+
+def get_payment_address(*args, **kwargs):
+    return TON_WALLET
+
+def get_payment_text(stars, is_buy=True):
+    ton = get_price_ton(stars, is_buy)
+    action = "باش نبعثولك" if is_buy else "ابعث"
+    return f"السعر: {ton} TON (Gram)\n{action} على هالعنوان:\n`{TON_WALLET}`\n\nما تبعثش USDT، كان TON برك."
+
+# كان عندك هاندلر قديم متاع USDT، هاذي تلغيه
+try:
+    USDT_PAYMENT_HANDLER = None
+    OLD_USDT_FUNCTION = None
+except:
+    pass
+
+print("✅ تم إلغاء USDT - الدفع تو بالـ Gram (TON) فقط")
