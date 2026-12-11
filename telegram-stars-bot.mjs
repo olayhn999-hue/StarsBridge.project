@@ -3,27 +3,36 @@ const TON_WALLET = process.env.TON_WALLET || "UQxxx";
 const USDT_TON_WALLET = process.env.USDT_TON_WALLET || "UQxxx";
 const USDT_BEP_WALLET = process.env.USDT_BEP_WALLET || "0x0000";
 const ADMIN_ID = process.env.ADMIN_ID || "0";
+const SUPPORT = "@Litefor2k27";
 const API = "https://api.telegram.org/bot" + TOKEN;
 const TON_PRICE = 0.77;
-const sellTon = (s) => Math.round((s * 0.0126 / TON_PRICE) * 100) / 100;
-const buyUsdt = (s) => Math.round(s * 0.018 * 100) / 100;
-const buyTon = (s) => Math.round((buyUsdt(s) / TON_PRICE) * 100) / 100;
 const QUOTES = [
   "Why do we fall? So we can learn to pick ourselves up. - Batman",
   "It is not who I am underneath, but what I do that defines me. - Batman",
   "A hero can be anyone. - Batman"
 ];
 const LEVELS = [
-  { name: "برونزي", min: 0, bonus: "0%" },
-  { name: "فضي", min: 500, bonus: "+2%" },
-  { name: "ذهبي", min: 2000, bonus: "+5%" },
-  { name: "ماسي", min: 5000, bonus: "+8%" }
+  { name: "مبتدئ", min: 0, extra: 0, bonus: "0$" },
+  { name: "🦾 سايبورغ", min: 500, extra: 0.0005, bonus: "+0.05$ لكل 100 ⭐" },
+  { name: "🌊 أكوامان", min: 1000, extra: 0.001, bonus: "+0.05$ لكل 100 ⭐" },
+  { name: "⚡ وندرومان", min: 1500, extra: 0.0015, bonus: "+0.05$ لكل 100 ⭐" },
+  { name: "🦇 باتمان", min: 2000, extra: 0.0025, bonus: "+0.10$ لكل 100 ⭐" },
+  { name: "🦸 سوبرمان", min: 3000, extra: 0.004, bonus: "+0.15$ لكل 100 ⭐" }
 ];
 const getLevel = (total) => {
   let lvl = LEVELS[0];
   for (let x of LEVELS) { if (total >= x.min) { lvl = x; } }
   return lvl;
 };
+const sellUsdt = (s, total) => {
+  const lvl = getLevel(total);
+  return s * (0.0126 + lvl.extra);
+};
+const sellTon = (s, total) => {
+  return Math.round((sellUsdt(s, total) / TON_PRICE) * 100) / 100;
+};
+const buyUsdt = (s) => Math.round(s * 0.018 * 100) / 100;
+const buyTon = (s) => Math.round((buyUsdt(s) / TON_PRICE) * 100) / 100;
 const users = {};
 const orders = [];
 const getUser = (id) => {
@@ -115,14 +124,15 @@ async function handleUpdate(u) {
     const user = getUser(from.id);
     user.username = from.username || "";
     const stars = pay.total_amount;
-    const ton = sellTon(stars);
+    const ton = sellTon(stars, user.total);
+    const usdt = sellUsdt(stars, user.total);
     user.total += stars;
     user.ordersCount += 1;
     user.order = { type: "sell", stars, ton };
     user.state = "wait_wallet";
     orders.push({ user: from.id, type: "sell", stars, ton });
-    await send(chat_id, "✅ تم الدفع !\nتم استلام " + stars + " ⭐\nباش نبعثولك : " + ton + " TON\nابعت عنوان TON (UQ)");
-    await send(ADMIN_ID, "بيع جديد " + stars + " ⭐ -> " + ton + " TON");
+    await send(chat_id, "✅ تم الدفع !\nتم استلام " + stars + " ⭐\nالسعر : " + usdt.toFixed(3) + " USDT = " + ton + " TON\nمستواك : " + getLevel(user.total).name + "\nابعت عنوان TON (UQ)");
+    await send(ADMIN_ID, "بيع جديد " + stars + " ⭐ -> " + ton + " TON من @" + (from.username || from.id));
     return;
   }
   const msg = u.message;
@@ -134,13 +144,13 @@ async function handleUpdate(u) {
     await api("answerCallbackQuery", { callback_query_id: cb.id });
     if (data === "check_sub") {
       const ok = await checkSub(from.id);
-      if (!ok) { return send(chat_id, "❌ مازلت مش مشترك"); }
+      if (!ok) { return send(chat_id, "❌ مازلت مش مشترك، اشترك واضغط تأكدت"); }
       const user = getUser(from.id);
       return send(chat_id, "✅ مريقل ! معرفك : " + from.id + "\nمستواك : " + getLevel(user.total).name, mainKb);
     }
     if (data === "go_start") { return send(chat_id, "🏠 القائمة الرئيسية", mainKb); }
     if (data === "level_info") {
-      return send(chat_id, "🏆 المستويات : برونزي 0 - فضي 500 - ذهبي 2000 - ماسي 5000");
+      return send(chat_id, "🏆 المستويات :\nمبتدئ : 0 ⭐\n🦾 سايبورغ : 500 ⭐ +0.05$\n🌊 أكوامان : 1000 ⭐ +0.05$\n⚡ وندرومان : 1500 ⭐ +0.05$\n🦇 باتمان : 2000 ⭐ +0.10$\n🦸 سوبرمان : 3000 ⭐ +0.15$\n\nالزيادة تتحسب على كل 100 ⭐ تبيعهم");
     }
     if (data.startsWith("sell_")) {
       if (data === "sell_custom") {
@@ -150,7 +160,7 @@ async function handleUpdate(u) {
       if (data === "sell_custom_invoice") {
         const user = getUser(from.id);
         const stars = user.order?.stars || 50;
-        const ton = sellTon(stars);
+        const ton = sellTon(stars, user.total);
         await api("sendInvoice", {
           chat_id,
           title: "بيع " + stars + " نجمة",
@@ -164,7 +174,8 @@ async function handleUpdate(u) {
         return;
       }
       const stars = Number(data.replace("sell_", ""));
-      const ton = sellTon(stars);
+      const user = getUser(from.id);
+      const ton = sellTon(stars, user.total);
       await api("sendInvoice", {
         chat_id,
         title: "بيع " + stars + " نجمة",
@@ -173,7 +184,7 @@ async function handleUpdate(u) {
         provider_token: "",
         currency: "XTR",
         prices: [{ label: stars + " Stars", amount: stars }],
-        reply_markup: ik([[{ text: "💳 ادفع " + stars + " ⭐", pay: true }]])
+        reply_markup: ik([[{ text: "💳 ادفع " + stars + " ⭐ وخوذ " + ton + " TON", pay: true }]])
       });
       return;
     }
@@ -209,8 +220,34 @@ async function handleUpdate(u) {
       user.state = "wait_payment";
       return send(chat_id, "✅ اخترت " + stars + " ⭐\nالمبلغ : " + amt + "\nالدفع : " + label + "\nالعنوان :\n" + addr + "\n\nابعث المبلغ وبعد ابعث Hash");
     }
+    if (data === "ff_menu") {
+      return send(chat_id, "🔥 Free Fire - شحن جواهر\n100 جوهرة = 50 ⭐\n200 جوهرة = 100 ⭐\n500 جوهرة = 250 ⭐\n1000 جوهرة = 500 ⭐\n\nاختار :", ik([
+        [{ text: "100 💎 = 50 ⭐", callback_data: "ff_100" },
+         { text: "200 💎 = 100 ⭐", callback_data: "ff_200" }],
+        [{ text: "500 💎 = 250 ⭐", callback_data: "ff_500" },
+         { text: "1000 💎 = 500 ⭐", callback_data: "ff_1000" }],
+        [{ text: "كمية أخرى", callback_data: "ff_custom" }]
+      ]));
+    }
+    if (data.startsWith("ff_")) {
+      if (data === "ff_custom") {
+        getUser(from.id).state = "wait_ff_custom";
+        return send(chat_id, "اكتب عدد الجواهر اللي تحبها (مثال 100) :\n100 جوهرة = 50 نجمة");
+      }
+      const dia = Number(data.replace("ff_", ""));
+      const stars = Math.round(dia / 2);
+      const user = getUser(from.id);
+      user.order = { type: "ff", dia, stars };
+      user.state = "wait_ff_id";
+      return send(chat_id, "✅ اخترت " + dia + " 💎 = " + stars + " ⭐\n\nابعت ID Free Fire متاعك :");
+    }
     if (data.startsWith("game_")) {
-      return send(chat_id, "🎮 تواصل مع الدعم : https://@Litefor2k27");
+      if (data === "game_ff") {
+        return send(chat_id, "🔥 Free Fire", ik([
+          [{ text: "🔥 شوف عروض Free Fire", callback_data: "ff_menu" }]
+        ]));
+      }
+      return send(chat_id, "🎮 تواصل مع الدعم : " + SUPPORT);
     }
     return;
   }
@@ -226,6 +263,10 @@ async function handleUpdate(u) {
     });
     const q = QUOTES[Math.floor(Math.random() * QUOTES.length)];
     await send(chat_id, q);
+    const okSub = await checkSub(from.id);
+    if (okSub) {
+      return send(chat_id, "✅ مريقل ! رجعت مرحبا بيك\nمستواك : " + getLevel(user.total).name + "\nالدعم : " + SUPPORT, mainKb);
+    }
     return send(chat_id, "أهلا بيك في StarBridge ⭐\nاشترك في القناتين :", ik([
       [{ text: "📢 PROOFS", url: "https://t.me/StarsBridge_PROOFS" }],
       [{ text: "💬 Community", url: "https://t.me/StarsBridge_community" }],
@@ -233,12 +274,14 @@ async function handleUpdate(u) {
     ]));
   }
   if (text === "💰 بيع النجوم") {
-    return send(chat_id, "بيع نجومك ⭐\nمن 1 نجمة\n100 = 1.26 USDT", ik([
-      [{ text: "1 = 0.016 TON", callback_data: "sell_1" },
-       { text: "50 = 0.82 TON", callback_data: "sell_50" }],
-      [{ text: "100 = 1.64 TON", callback_data: "sell_100" },
-       { text: "200 = 3.27 TON", callback_data: "sell_200" }],
-      [{ text: "500 = 8.18 TON", callback_data: "sell_500" },
+    const lvl = getLevel(user.total);
+    const ton100 = sellTon(100, user.total);
+    return send(chat_id, "بيع نجومك ⭐\nمستواك : " + lvl.name + "\nميزتك : " + lvl.bonus + "\n100 ⭐ = " + ton100 + " TON", ik([
+      [{ text: "1 = " + sellTon(1, user.total) + " TON", callback_data: "sell_1" },
+       { text: "50 = " + sellTon(50, user.total) + " TON", callback_data: "sell_50" }],
+      [{ text: "100 = " + ton100 + " TON", callback_data: "sell_100" },
+       { text: "200 = " + sellTon(200, user.total) + " TON", callback_data: "sell_200" }],
+      [{ text: "500 = " + sellTon(500, user.total) + " TON", callback_data: "sell_500" },
        { text: "كمية أخرى", callback_data: "sell_custom" }]
     ]));
   }
@@ -250,35 +293,37 @@ async function handleUpdate(u) {
     ]));
   }
   if (text === "📊 الأسعار والعمولات") {
-    return send(chat_id, "بيع : 1 ⭐ = 0.016 TON\nشراء : 1 ⭐ = 0.018 USDT");
+    return send(chat_id, "📊 الأسعار\nبيع : 1 ⭐ = 0.0126 USDT + بونيس المستوى\nشراء : 1 ⭐ = 0.018 USDT\n\nFree Fire : 100 💎 = 50 ⭐");
   }
   if (text === "📦 طلباتي") {
-    return send(chat_id, "مجموعك : " + user.total + " ⭐\nطلباتك : " + user.ordersCount);
+    return send(chat_id, "مجموعك : " + user.total + " ⭐\nطلباتك : " + user.ordersCount + "\nمستواك : " + getLevel(user.total).name);
   }
   if (text === "👤 حسابي | مستوايا") {
     const lvl = getLevel(user.total);
-    return send(chat_id, "حسابك\nمستواك : " + lvl.name + "\nمجموعك : " + user.total + " ⭐\nميزة : " + lvl.bonus);
+    return send(chat_id, "👤 حسابك\n\nمستواك : " + lvl.name + "\nمجموع بيعك : " + user.total + " ⭐\nعدد طلباتك : " + user.ordersCount + "\nميزتك : " + lvl.bonus, ik([
+      [{ text: "🏆 شوف المستويات الكل", callback_data: "level_info" }]
+    ]));
   }
   if (text === "🏆 قائمة المتصدرين") {
     const sorted = Object.values(users).sort((a, b) => b.total - a.total).slice(0, 5);
     let txt = "🏆 المتصدرين :\n";
-    sorted.forEach((u, i) => { txt += (i + 1) + ". @" + (u.username || "user") + " - " + u.total + " ⭐\n"; });
+    sorted.forEach((u, i) => { txt += (i + 1) + ". @" + (u.username || "user") + " - " + u.total + " ⭐ " + getLevel(u.total).name + "\n"; });
     return send(chat_id, txt);
   }
   if (text === "🎮 شحن الألعاب و Premium") {
-    return send(chat_id, "🎮 اختار :", ik([
-      [{ text: "PUBG", callback_data: "game_pubg" },
-       { text: "Free Fire", callback_data: "game_freefire" }],
-      [{ text: "Telegram Premium", callback_data: "game_premium" }]
+    return send(chat_id, "🎮 شحن الألعاب و Premium\nاختار :", ik([
+      [{ text: "🔥 Free Fire", callback_data: "game_ff" },
+       { text: "🎮 PUBG", callback_data: "game_pubg" }],
+      [{ text: "⭐ Telegram Premium", callback_data: "game_premium" }]
     ]));
   }
   if (text === "💬 الدعم الفني المباشر") {
-    return send(chat_id, "الدعم : https://t.me/StarsBridge_community");
+    return send(chat_id, "💬 الدعم الفني المباشر\nكلم الأدمن : " + SUPPORT + "\nhttps://t.me/Litefor2k27");
   }
   if (user.state === "wait_custom_sell") {
     const n = parseInt(text);
     if (!n || n < 1 || n > 10000) { return send(chat_id, "اكتب رقم من 1 لـ 10000"); }
-    const ton = sellTon(n);
+    const ton = sellTon(n, user.total);
     user.order = { type: "sell", stars: n, ton };
     return send(chat_id, "✅ " + n + " ⭐ = " + ton + " TON", ik([
       [{ text: "💳 ادفع الآن", callback_data: "sell_custom_invoice" }]
@@ -298,6 +343,21 @@ async function handleUpdate(u) {
     if (user.order.method === "toncoin") { amt = ton + " TON"; }
     user.state = "wait_payment";
     return send(chat_id, "✅ " + n + " ⭐\nالمبلغ : " + amt + "\nالدفع : " + label + "\nالعنوان :\n" + addr);
+  }
+  if (user.state === "wait_ff_custom") {
+    const dia = parseInt(text);
+    if (!dia || dia < 10) { return send(chat_id, "اكتب عدد جواهر صحيح"); }
+    const stars = Math.round(dia / 2);
+    user.order = { type: "ff", dia, stars };
+    user.state = "wait_ff_id";
+    return send(chat_id, "✅ " + dia + " 💎 = " + stars + " ⭐\nابعت ID Free Fire متاعك :");
+  }
+  if (user.state === "wait_ff_id") {
+    user.order.ffid = text;
+    user.state = "wait_ff_pay";
+    return send(chat_id, "✅ ID : " + text + "\n\nباش تخلص " + user.order.stars + " ⭐ بالنجوم ؟\nادفع النجوم بالفاتورة :", ik([
+      [{ text: "💳 ادفع " + user.order.stars + " ⭐ لشحن " + user.order.dia + " 💎", callback_data: "ff_pay_invoice" }]
+    ]));
   }
   if (user.state === "wait_wallet") {
     if (text.startsWith("UQ") || text.startsWith("EQ")) {
