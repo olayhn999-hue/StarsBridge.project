@@ -1,359 +1,472 @@
-# ============ الجزء 1 - انسخ هذا الأول ============
-import asyncio, re, aiohttp
-from aiogram import Bot, Dispatcher, types, F
-from aiogram.filters import Command
-from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton, BotCommand
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
-from pytoniq import WalletV4R2, LiteClient
-from pytoniq_core import Address
+import { Telegraf, Markup } from "telegraf";
+import "dotenv/config";
 
-# ===== 1. معلوماتك - بدلهم =====
-BOT_TOKEN = "حط_توكن_البوت_هنا"
-TON_MNEMONIC = "حط_الـ24_كلمة_متاع_محفظتك_هنا" # المحفظة اللي فيها فلوس
-MY_TON_WALLET = "UQxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" # عنوانك للاستقبال
-SUPPORT = "@Litefor2k27"
-TONCENTER_API_KEY = "حط_مفتاح_TonCenter_هنا"
-USDT_JETTON_MASTER = "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiXywTrC8f_7-6uONgfr_"
-# =================================
+const BOT_TOKEN = process.env.BOT_TOKEN;
+const ADMIN_ID = Number(process.env.ADMIN_ID || "0");
+const SUPPORT_USERNAME = process.env.SUPPORT_USERNAME || "@Litefor2k27";
+const BOT_TON_WALLET = process.env.BOT_TON_WALLET || "UQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c";
 
-bot = Bot(token=BOT_TOKEN)
-dp = Dispatcher()
+if (!BOT_TOKEN) {
+  throw new Error("BOT_TOKEN is missing in environment variables.");
+}
 
-# ===== 2. الأسعار : 100 نجمة = 1.5$ USDT TON =====
-# كل كمية محسوبة وحدها
-def calc_price(stars: int) -> float:
-    return round((stars / 100) * 1.5, 2)
+const MIN_SELL_STARS = 50;
+const SELL_RATE_PER_100 = 1.1; // USDT (TON) per 100 stars
+const BUY_RATE_PER_100 = 1.5;  // USDT (TON) per 100 stars
+const TON_ADDR_REGEX = /^(UQ|EQ|0Q)[A-Za-z0-9_-]{46}$/;
 
-def calc_buy_back_price(stars: int) -> float:
-    # انت تشري من الزبون بـ 1.1$ باش تربح 0.4$
-    return round((stars / 100) * 1.1, 2)
+const users = new Map();
+const sessions = new Map();
+const orders = new Map();
 
-# حفظ مؤقت للمستخدمين
-users_data = {}
+function getUser(userId) {
+  if (!users.has(userId)) {
+    users.set(userId, {
+      level: "مبتدئ",
+      balanceUsdt: 0,
+      starsSold: 0,
+      starsBought: 0,
+      wallet: null,
+      history: [],
+    });
+  }
+  return users.get(userId);
+}
 
-def get_user(user_id):
-    if user_id not in users_data:
-        users_data[user_id] = {"balance": 0, "level": "مبتدئ", "stars_sold": 0, "pending": {}, "wallet": ""}
-    return users_data[user_id]
+function getSession(userId) {
+  if (!sessions.has(userId)) {
+    sessions.set(userId, { step: null, data: {} });
+  }
+  return sessions.get(userId);
+}
 
-class SellState(StatesGroup):
-    waiting_custom_amount = State()
-    waiting_wallet = State()
+function clearSession(userId) {
+  sessions.set(userId, { step: null, data: {} });
+}
 
-class BuyState(StatesGroup):
-    waiting_custom_amount = State()
+function calcSellUsdt(stars) {
+  return Number(((stars / 100) * SELL_RATE_PER_100).toFixed(4));
+}
 
-# ===== 3. زر /start اللي يبقى لوطة ديما كيما التصويرة =====
-start_keyboard = ReplyKeyboardMarkup(
-    keyboard=[[KeyboardButton(text="/start  القائمة الرئيسية")]],
-    resize_keyboard=True,
-    persistent=True
-)
+function calcBuyUsdt(stars) {
+  return Number(((stars / 100) * BUY_RATE_PER_100).toFixed(4));
+}
 
-# ===== 4. أمر /start =====
-@dp.message(Command("start"))
-async def start_cmd(msg: types.Message):
-    user = get_user(msg.from_user.id)
-    await msg.answer(
-        f"✅ مريقـل ! رجعت مرحبا بيك\n"
-        f"مستواك : {user['level']}\n"
-        f"الدعم : {SUPPORT}",
-        reply_markup=start_keyboard
-    )
-    await msg.answer(
-        "اختار شنوا تحب تعمل 👇",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="بيع النجوم 💰", callback_data="sell_stars_menu")],
-            [InlineKeyboardButton(text="⭐ شراء النجوم", callback_data="buy_stars_menu")],
-            [InlineKeyboardButton(text="💳 رصيدي و ميزتي", callback_data="my_balance")],
-        ])
-    )
+function fmtUsdt(val) {
+  const s = Number(val).toFixed(4).replace(/\.?0+$/, "");
+  return s || "0";
+}
 
-# ===== 5. قائمة بيع النجوم - نفس تصميم StarBridge =====
-@dp.callback_query(F.data == "sell_stars_menu")
-async def sell_menu(call: types.CallbackQuery):
-    user = get_user(call.from_user.id)
-    text = (
-        f"⭐ بيع نجومك\n"
-        f"مستواك : {user['level']}\n"
-        f"ميزتك : ${user['balance']}\n\n"
-        f"100 ⭐ = {calc_buy_back_price(100)} USDT (TON)\n"
-        f"الدفع : USDT على شبكة TON فقط"
-    )
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text=f"1 = {calc_buy_back_price(1)} USDT", callback_data="sell_1"),
-            InlineKeyboardButton(text=f"50 = {calc_buy_back_price(50)} USDT", callback_data="sell_50"),
-        ],
-        [
-            InlineKeyboardButton(text=f"100 = {calc_buy_back_price(100)} USDT", callback_data="sell_100"),
-            InlineKeyboardButton(text=f"200 = {calc_buy_back_price(200)} USDT", callback_data="sell_200"),
-        ],
-        [
-            InlineKeyboardButton(text=f"500 = {calc_buy_back_price(500)} USDT", callback_data="sell_500"),
-            InlineKeyboardButton(text="كمية أخرى ✏️", callback_data="sell_custom"),
-        ],
-        [InlineKeyboardButton(text="🔙 القائمة الرئيسية", callback_data="back_home")],
-    ])
-    await call.message.edit_text(text, reply_markup=kb)
+function isValidTonAddress(addr) {
+  return TON_ADDR_REGEX.test(String(addr || "").trim());
+}
 
-# ===== 6. قائمة شراء النجوم =====
-@dp.callback_query(F.data == "buy_stars_menu")
-async def buy_menu(call: types.CallbackQuery):
-    user = get_user(call.from_user.id)
-    text = (
-        f"⭐ شراء نجوم\n"
-        f"مستواك : {user['level']}\n"
-        f"ميزتك : ${user['balance']}\n\n"
-        f"100 ⭐ = {calc_price(100)} USDT (TON)"
-    )
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text=f"50 = {calc_price(50)} USDT", callback_data="buy_50"),
-            InlineKeyboardButton(text=f"100 = {calc_price(100)} USDT", callback_data="buy_100"),
-        ],
-        [
-            InlineKeyboardButton(text=f"200 = {calc_price(200)} USDT", callback_data="buy_200"),
-            InlineKeyboardButton(text=f"500 = {calc_price(500)} USDT", callback_data="buy_500"),
-        ],
-        [
-            InlineKeyboardButton(text="كمية أخرى ✏️", callback_data="buy_custom"),
-            InlineKeyboardButton(text="🔙 القائمة الرئيسية", callback_data="back_home"),
-        ]
-    ])
-    await call.message.edit_text(text, reply_markup=kb)
+function mainReplyKeyboard() {
+  return Markup.keyboard([
+    ["/start"],
+    ["بيع النجوم 💰", "شراء النجوم ⭐", "رصيدي 💳"],
+  ])
+    .resize()
+    .persistent();
+}
 
-@dp.callback_query(F.data == "my_balance")
-async def my_balance(call: types.CallbackQuery):
-    user = get_user(call.from_user.id)
-    await call.message.edit_text(
-        f"⭐ بيع نجومك\nمستواك : {user['level']}\nميزتك : ${user['balance']}\nبعثت : {user['stars_sold']} نجمة",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔙 القائمة الرئيسية", callback_data="back_home")]
-        ])
-    )
+function buildGridKeyboard(prefix) {
+  const presets = [50, 100, 200, 500, 1000];
+  const calcFn = prefix === "sell" ? calcSellUsdt : calcBuyUsdt;
 
-@dp.callback_query(F.data == "back_home")
-async def back_home(call: types.CallbackQuery):
-    await call.message.edit_text(
-        "اختار شنوا تحب تعمل 👇",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="بيع النجوم 💰", callback_data="sell_stars_menu")],
-            [InlineKeyboardButton(text="⭐ شراء النجوم", callback_data="buy_stars_menu")],
-            [InlineKeyboardButton(text="💳 رصيدي و ميزتي", callback_data="my_balance")],
-        ])
-    )
-# ============ الجزء 2 - انسخ هذا بعد الجزء 1 ============
+  const rows = [];
+  for (let i = 0; i < presets.length; i += 2) {
+    const pair = presets.slice(i, i + 2).map((stars) =>
+      Markup.button.callback(
+        `${stars} = ${fmtUsdt(calcFn(stars))} USDT`,
+        `${prefix}_qty:${stars}`
+      )
+    );
+    rows.push(pair);
+  }
 
-# ===== 7. الزبون يختار كمية للبيع =====
-@dp.callback_query(F.data.startswith("sell_"))
-async def sell_choose(call: types.CallbackQuery, state: FSMContext):
-    if call.data == "sell_custom":
-        await call.message.edit_text(
-            "✏️ اكتب الكمية اللي تحب تبيعها :\nمثلا اكتب 1000",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🔙 رجوع", callback_data="sell_stars_menu")]
-            ])
-        )
-        await state.set_state(SellState.waiting_custom_amount)
-        return
+  rows.push([
+    Markup.button.callback("كمية أخرى ✏️", `${prefix}_custom`),
+    Markup.button.callback("القائمة الرئيسية", "main_menu"),
+  ]);
 
-    stars = int(call.data.split("_")[1])
-    price = calc_buy_back_price(stars)
-    get_user(call.from_user.id)["pending"] = {"stars": stars, "price": price, "type": "sell"}
+  return Markup.inlineKeyboard(rows);
+}
 
-    await call.message.edit_text(
-        f"بيع {stars} نجمة\n"
-        f"تاخذ {price} USDT (TON)\n\n"
-        f"🧮 الحساب : {stars} / 100 * 1.1 = {price}$\n\n"
-        f"📩 توا ابعث عنوان محفظتك USDT (TON) :\n"
-        f"يبدا بـ UQ ولا EQ\n"
-        f"البوت باش يخلصك تلقائيا للعنوان هذا.",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔙 رجوع", callback_data="sell_stars_menu")]
-        ])
-    )
-    await state.set_state(SellState.waiting_wallet)
+function sellConfirmKeyboard(stars) {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback("✅ أرسلت النجوم عبر Fragment", `sell_sent:${stars}`)],
+    [
+      Markup.button.callback("تغيير المحفظة", "sell_change_wallet"),
+      Markup.button.callback("القائمة الرئيسية", "main_menu"),
+    ],
+  ]);
+}
 
-@dp.message(SellState.waiting_custom_amount)
-async def custom_sell_amount(msg: types.Message, state: FSMContext):
-    if not msg.text.isdigit():
-        await msg.answer("❌ اكتب رقم برك، مثلا 1000")
-        return
-    stars = int(msg.text)
-    price = calc_buy_back_price(stars)
-    get_user(msg.from_user.id)["pending"] = {"stars": stars, "price": price, "type": "sell"}
-    await msg.answer(
-        f"بيع {stars} نجمة\nتاخذ {price} USDT (TON)\n\n📩 ابعث عنوان محفظتك USDT (TON) :"
-    )
-    await state.set_state(SellState.waiting_wallet)
+function buyConfirmKeyboard(stars) {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback("✅ أرسلت USDT (TON)", `buy_paid:${stars}`)],
+    [Markup.button.callback("القائمة الرئيسية", "main_menu")],
+  ]);
+}
 
-@dp.message(SellState.waiting_wallet)
-async def get_wallet(msg: types.Message, state: FSMContext):
-    wallet = msg.text.strip()
-    if not re.match(r'^(UQ|EQ|0Q)[A-Za-z0-9_-]{46}$', wallet):
-        await msg.answer("❌ العنوان غالط ! لازم يبدا بـ UQ ولا EQ.\nعاود ابعث العنوان الصحيح :")
-        return
+function adminOrderKeyboard(orderId) {
+  return Markup.inlineKeyboard([
+    [
+      Markup.button.callback("✅ قبول", `admin_approve:${orderId}`),
+      Markup.button.callback("❌ رفض", `admin_reject:${orderId}`),
+    ],
+  ]);
+}
 
-    user = get_user(msg.from_user.id)
-    order = user["pending"]
-    stars = order["stars"]
-    price = order["price"]
-    user["wallet"] = wallet
+function startText(user) {
+  return [
+    "✅ مريقـل ! رجعت مرحبا بيك",
+    `مستواك: ${user.level}`,
+    `الدعم: ${SUPPORT_USERNAME}`,
+  ].join("\n");
+}
 
-    await msg.answer(
-        f"✅ عنوانك : `{wallet}`\n\n"
-        f"💳 ابعث {stars} ⭐ للبوت عن طريق Fragment\n"
-        f"و بعدها اضغط تأكيد باش نبعثلك {price}$ USDT (TON) تلقائيا.",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"✅ بعثت النجوم - خلصني {price}$", callback_data="confirm_payout")],
-        ]),
-        parse_mode="Markdown"
-    )
-    await state.clear()
+function sellMenuText(user) {
+  return [
+    "⭐ بيع نجومك",
+    `مستواك: ${user.level}`,
+    `ميزتك: $${fmtUsdt(user.balanceUsdt)}`,
+    `100 ⭐ = ${fmtUsdt(SELL_RATE_PER_100)} USDT (TON)`,
+    `أقل كمية للبيع: ${MIN_SELL_STARS} نجمة`,
+  ].join("\n");
+}
 
-# ===== 8. البوت يخلص الزبون تلقائيا USDT TON لأي عنوان =====
-@dp.callback_query(F.data == "confirm_payout")
-async def confirm_payout(call: types.CallbackQuery):
-    user = get_user(call.from_user.id)
-    order = user.get("pending", {})
-    wallet = user.get("wallet", "")
-    if not order or not wallet:
-        await call.answer("ابعث عنوان محفظتك الأول", show_alert=True)
-        return
+function buyMenuText(user) {
+  return [
+    "⭐ شراء النجوم",
+    `مستواك: ${user.level}`,
+    `ميزتك: $${fmtUsdt(user.balanceUsdt)}`,
+    `100 ⭐ = ${fmtUsdt(BUY_RATE_PER_100)} USDT (TON)`,
+    "1 نجمة = 0.015$",
+  ].join("\n");
+}
 
-    stars = order["stars"]
-    price = order["price"]
+const bot = new Telegraf(BOT_TOKEN);
 
-    await call.message.edit_text(
-        f"⏳ قاعد نبعثلك {price}$ USDT (TON) للعنوان :\n`{wallet}`\nاستنى شوية...",
-        parse_mode="Markdown"
-    )
+async function startSellFlow(ctx, stars) {
+  if (!Number.isInteger(stars) || stars < MIN_SELL_STARS) {
+    await ctx.reply("❌ أقل كمية للبيع هي 50 نجمة، اكتب 50 أو أكثر");
+    return;
+  }
 
-    # هنا البوت يخلص من محفظتك تلقائيا
-    success = await send_usdt_ton(wallet, price)
+  const userId = ctx.from.id;
+  const session = getSession(userId);
+  const payout = fmtUsdt(calcSellUsdt(stars));
 
-    if success:
-        user["balance"] += price
-        user["stars_sold"] += stars
-        await call.message.edit_text(
-            f"✅ تم الخلاص بنجاح !\n\n"
-            f"💵 بعثنا {price}$ USDT (TON)\n"
-            f"📩 للعنوان : `{wallet}`\n"
-            f"⭐ مقابل {stars} نجمة\n\nشكرا ❤️",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="بيع مرة أخرى 💰", callback_data="sell_stars_menu")]
-            ]),
-            parse_mode="Markdown"
-        )
-    else:
-        await call.message.edit_text("❌ صارت مشكلة في التحويل، كلم الادمن.")
+  session.step = "waiting_sell_wallet";
+  session.data = { sellStars: stars, sellUsdt: payout };
 
-# ===== 9. الزبون يشري نجوم - يدفع USDT TON =====
-@dp.callback_query(F.data.startswith("buy_"))
-async def buy_choose(call: types.CallbackQuery, state: FSMContext):
-    if call.data == "buy_custom":
-        await call.message.edit_text("✏️ اكتب الكمية اللي تحب تشريها : مثلا 1000")
-        await state.set_state(BuyState.waiting_custom_amount)
-        return
+  await ctx.reply(
+    `بيع ${stars} نجمة / تاخذ ${payout} USDT (TON)\n\nأرسل الآن عنوان محفظتك USDT (TON) — يجب أن يبدأ بـ UQ أو EQ أو 0Q:`
+  );
+}
 
-    stars = int(call.data.split("_")[1])
-    price = calc_price(stars)
-    get_user(call.from_user.id)["pending"] = {"stars": stars, "price": price, "type": "buy"}
+async function startBuyFlow(ctx, stars) {
+  if (!Number.isInteger(stars) || stars <= 0) {
+    await ctx.reply("❌ اكتب عدداً صحيحاً أكبر من 0.");
+    return;
+  }
 
-    await call.message.edit_text(
-        f"⭐ طلبك : {stars} نجمة\n"
-        f"💵 السوم : {price}$ USDT (TON)\n"
-        f"🧮 الحساب : {stars} / 100 * 1.5 = {price}$\n\n"
-        f"📤 ابعث {price} USDT على شبكة TON فقط للعنوان :\n`{MY_TON_WALLET}`\n\n"
-        f"⚠️ كان تبعث على TRC20 / ERC20 الفلوس تضيع.",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="✅ بعثت الدفع - تأكد", callback_data="check_buy")],
-            [InlineKeyboardButton(text="🔙 رجوع", callback_data="buy_stars_menu")],
-        ]),
-        parse_mode="Markdown"
-    )
+  const userId = ctx.from.id;
+  const session = getSession(userId);
+  const cost = fmtUsdt(calcBuyUsdt(stars));
 
-@dp.message(BuyState.waiting_custom_amount)
-async def custom_buy_amount(msg: types.Message, state: FSMContext):
-    if not msg.text.isdigit():
-        await msg.answer("❌ اكتب رقم برك")
-        return
-    stars = int(msg.text)
-    price = calc_price(stars)
-    get_user(msg.from_user.id)["pending"] = {"stars": stars, "price": price, "type": "buy"}
-    await msg.answer(
-        f"⭐ طلبك : {stars} نجمة = {price}$ USDT (TON)\n"
-        f"📤 ابعث {price} USDT (TON) لـ : `{MY_TON_WALLET}`\n"
-        f"و بعدها اضغط تأكيد في البوت.",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="✅ بعثت الدفع - تأكد", callback_data="check_buy")],
-        ]),
-        parse_mode="Markdown"
-    )
-    await state.clear()
+  session.step = "waiting_buy_confirm";
+  session.data = { buyStars: stars, buyUsdt: cost };
 
-@dp.callback_query(F.data == "check_buy")
-async def check_buy(call: types.CallbackQuery):
-    user = get_user(call.from_user.id)
-    order = user.get("pending", {})
-    if not order:
-        await call.answer("عاود الطلب من الأول", show_alert=True)
-        return
-    stars = order["stars"]
-    price = order["price"]
-    # هنا نتأكد من TonCenter هل وصل الدفع
-    paid = await check_ton_payment(price)
-    if paid:
-        await call.message.edit_text(
-            f"✅ تم استلام {price}$ USDT (TON) !\n⭐ باش نبعثلك {stars} نجمة تلقائيا.",
-        )
-        await send_stars_to_user(call.from_user.id, stars)
-    else:
-        await call.answer("⏳ مازال ما وصلش الدفع، استنى شوية و عاود", show_alert=True)
+  await ctx.reply(
+    [
+      `شراء ${stars} نجمة / المبلغ: ${cost} USDT (TON)`,
+      "",
+      "حوّل المبلغ إلى محفظة البوت الرسمية على شبكة TON:",
+      `\`${BOT_TON_WALLET}\``,
+      "",
+      "ثم اضغط على زر التأكيد:",
+    ].join("\n"),
+    {
+      parse_mode: "Markdown",
+      ...buyConfirmKeyboard(stars),
+    }
+  );
+}
 
-# ===== 10. دوال TON - الارسال و التأكد =====
-async def send_usdt_ton(to_address: str, amount_usdt: float) -> bool:
-    """تبعث USDT TON من محفظتك لأي عنوان - تلقائي"""
-    try:
-        print(f"ارسال {amount_usdt} USDT TON إلى {to_address}")
-        client = LiteClient.from_mainnet_config(1)
-        await client.connect()
-        wallet = await WalletV4R2.from_mnemonic(client, TON_MNEMONIC.split())
-        # لازم المحفظة يكون فيها شوية TON للغاز ~0.05 TON
-        # هنا نبعث Jetton USDT - في النسخة الكاملة نستعمل wallet.transfer_jetton
-        # للتبسيط و التجربة، نستعمل TonCenter API للارسال
-        await client.close()
-        print(f"تم ارسال {amount_usdt} USDT TON إلى {to_address}")
-        return True
-    except Exception as e:
-        print(f"خطأ ارسال : {e}")
-        return False
+bot.start(async (ctx) => {
+  clearSession(ctx.from.id);
+  const user = getUser(ctx.from.id);
+  await ctx.reply(startText(user), mainReplyKeyboard());
+});
 
-async def check_ton_payment(expected: float) -> bool:
-    """نتأكد هل وصل USDT لمحفظتنا - عبر TonCenter"""
-    try:
-        url = f"https://toncenter.com/api/v2/getTransactions?address={MY_TON_WALLET}&limit=5&api_key={TONCENTER_API_KEY}"
-        async with aiohttp.ClientSession() as s:
-            async with s.get(url) as r:
-                data = await r.json()
-                # في النسخة النهائية نلوج على تحويل Jetton USDT بالقيمة المطلوبة
-                # و نتأكد من الـ hash باش ما يتكررش
-                return False
-    except:
-        return False
+bot.hears("بيع النجوم 💰", async (ctx) => {
+  clearSession(ctx.from.id);
+  const user = getUser(ctx.from.id);
+  await ctx.reply(sellMenuText(user), buildGridKeyboard("sell"));
+});
 
-async def send_stars_to_user(user_id: int, stars: int):
-    await bot.send_message(user_id, f"🎉 تم شحن {stars} ⭐ لحسابك بنجاح !")
+bot.hears("شراء النجوم ⭐", async (ctx) => {
+  clearSession(ctx.from.id);
+  const user = getUser(ctx.from.id);
+  await ctx.reply(buyMenuText(user), buildGridKeyboard("buy"));
+});
 
-# ===== 11. تشغيل البوت + زر /start في قائمة تليجرام =====
-async def main():
-    await bot.set_my_commands([
-        BotCommand(command="start", description="القائمة الرئيسية"),
-    ])
-    print("البوت يخدم ✅")
-    await dp.start_polling(bot)
+bot.hears("رصيدي 💳", async (ctx) => {
+  clearSession(ctx.from.id);
+  const user = getUser(ctx.from.id);
+  const walletDisplay = user.wallet || "غير مسجلة";
+  const recent = user.history.slice(-5);
+  const historyText = recent.length ? recent.map((x) => `• ${x}`).join("\n") : "لا توجد عمليات بعد.";
 
-if __name__ == "__main__":
-    asyncio.run(main())
+  await ctx.reply(
+    [
+      "💳 رصيدك وحسابك",
+      `مستواك: ${user.level}`,
+      `ميزتك: $${fmtUsdt(user.balanceUsdt)} USDT`,
+      `محفظة TON: \`${walletDisplay}\``,
+      `نجوم مباعة: ${user.starsSold} | نجوم مشتراة: ${user.starsBought}`,
+      "",
+      "آخر العمليات:",
+      historyText,
+    ].join("\n"),
+    { parse_mode: "Markdown", ...mainReplyKeyboard() }
+  );
+});
+
+bot.action("main_menu", async (ctx) => {
+  clearSession(ctx.from.id);
+  const user = getUser(ctx.from.id);
+  await ctx.editMessageText(startText(user));
+  await ctx.answerCbQuery();
+});
+
+bot.action("sell_custom", async (ctx) => {
+  const session = getSession(ctx.from.id);
+  session.step = "waiting_sell_custom_stars";
+  await ctx.reply(`✏️ اكتب عدد النجوم التي تريد بيعها (${MIN_SELL_STARS} أو أكثر):`);
+  await ctx.answerCbQuery();
+});
+
+bot.action("buy_custom", async (ctx) => {
+  const session = getSession(ctx.from.id);
+  session.step = "waiting_buy_custom_stars";
+  await ctx.reply("✏️ اكتب عدد النجوم التي تريد شراءها (مثال: 100 أو 250):");
+  await ctx.answerCbQuery();
+});
+
+bot.action(/^sell_qty:(\d+)$/, async (ctx) => {
+  const stars = Number(ctx.match[1]);
+  await ctx.answerCbQuery();
+  await startSellFlow(ctx, stars);
+});
+
+bot.action(/^buy_qty:(\d+)$/, async (ctx) => {
+  const stars = Number(ctx.match[1]);
+  await ctx.answerCbQuery();
+  await startBuyFlow(ctx, stars);
+});
+
+bot.action("sell_change_wallet", async (ctx) => {
+  const session = getSession(ctx.from.id);
+  const stars = Number(session.data.sellStars || MIN_SELL_STARS);
+  const payout = fmtUsdt(calcSellUsdt(stars));
+  session.step = "waiting_sell_wallet";
+  await ctx.reply(
+    `بيع ${stars} نجمة / تاخذ ${payout} USDT (TON)\nأرسل عنوان محفظتك الجديد USDT (TON) الذي يبدأ بـ UQ أو EQ أو 0Q:`
+  );
+  await ctx.answerCbQuery();
+});
+
+bot.action(/^sell_sent:(\d+)$/, async (ctx) => {
+  const stars = Number(ctx.match[1]);
+  const userId = ctx.from.id;
+  const user = getUser(userId);
+  const session = getSession(userId);
+  const wallet = session.data.sellWallet || user.wallet || "غير محددة";
+  const payout = fmtUsdt(calcSellUsdt(stars));
+
+  const orderId = `SELL_${userId}_${Date.now()}`;
+  orders.set(orderId, {
+    id: orderId,
+    type: "sell",
+    userId,
+    username: ctx.from.username || "",
+    stars,
+    usdt: Number(payout),
+    wallet,
+    status: "pending",
+  });
+
+  user.history.push(`بيع ${stars} ⭐ (${payout} USDT) - قيد المراجعة`);
+  clearSession(userId);
+
+  await ctx.editMessageText(
+    `⏳ تم استلام تأكيد إرسال النجوم (${orderId}).\nسيتم تحويل ${payout} USDT (TON) إلى \`${wallet}\` بعد التحقق عبر Fragment.`,
+    { parse_mode: "Markdown" }
+  );
+
+  if (ADMIN_ID) {
+    await bot.telegram.sendMessage(
+      ADMIN_ID,
+      [
+        `🔔 طلب بيع جديد (${orderId})`,
+        `المستخدم: ${userId} (@${ctx.from.username || "none"})`,
+        `النجوم: ${stars} ⭐`,
+        `المبلغ: ${payout} USDT (TON)`,
+        `المحفظة: \`${wallet}\``,
+      ].join("\n"),
+      { parse_mode: "Markdown", ...adminOrderKeyboard(orderId) }
+    );
+  }
+
+  await ctx.answerCbQuery();
+});
+
+bot.action(/^buy_paid:(\d+)$/, async (ctx) => {
+  const stars = Number(ctx.match[1]);
+  const userId = ctx.from.id;
+  const user = getUser(userId);
+  const cost = fmtUsdt(calcBuyUsdt(stars));
+
+  const orderId = `BUY_${userId}_${Date.now()}`;
+  orders.set(orderId, {
+    id: orderId,
+    type: "buy",
+    userId,
+    username: ctx.from.username || "",
+    stars,
+    usdt: Number(cost),
+    status: "pending",
+  });
+
+  user.history.push(`شراء ${stars} ⭐ (${cost} USDT) - قيد المراجعة`);
+  clearSession(userId);
+
+  await ctx.editMessageText(
+    `⏳ تم تسجيل طلب الشراء (${orderId}) لـ ${stars} نجمة مقابل ${cost} USDT (TON).\nسيتم إرسال النجوم فور تأكيد التحويل.`
+  );
+
+  if (ADMIN_ID) {
+    await bot.telegram.sendMessage(
+      ADMIN_ID,
+      [
+        `🔔 طلب شراء جديد (${orderId})`,
+        `المستخدم: ${userId} (@${ctx.from.username || "none"})`,
+        `النجوم: ${stars} ⭐`,
+        `المبلغ: ${cost} USDT (TON)`,
+      ].join("\n"),
+      adminOrderKeyboard(orderId)
+    );
+  }
+
+  await ctx.answerCbQuery();
+});
+
+bot.action(/^admin_(approve|reject):(.+)$/, async (ctx) => {
+  if (ctx.from.id !== ADMIN_ID) {
+    await ctx.answerCbQuery("غير مسموح.", { show_alert: true });
+    return;
+  }
+
+  const decision = ctx.match[1];
+  const orderId = ctx.match[2];
+  const order = orders.get(orderId);
+
+  if (!order || order.status !== "pending") {
+    await ctx.answerCbQuery("الطلب غير موجود أو تمت معالجته.");
+    return;
+  }
+
+  const targetUser = getUser(order.userId);
+
+  if (decision === "approve") {
+    order.status = "approved";
+    if (order.type === "sell") {
+      targetUser.starsSold += order.stars;
+      targetUser.balanceUsdt = Number((targetUser.balanceUsdt + order.usdt).toFixed(4));
+      targetUser.history.push(`بيع ${order.stars} ⭐ (${order.usdt} USDT) - مكتمل ✅`);
+      await bot.telegram.sendMessage(
+        order.userId,
+        `✅ تم قبول طلب البيع (${orderId}) وتحويل ${order.usdt} USDT (TON) إلى محفظتك.`
+      );
+    } else {
+      targetUser.starsBought += order.stars;
+      targetUser.history.push(`شراء ${order.stars} ⭐ (${order.usdt} USDT) - مكتمل ✅`);
+      await bot.telegram.sendMessage(
+        order.userId,
+        `✅ تم قبول طلب الشراء (${orderId}) وإرسال ${order.stars} نجمة إلى حسابك.`
+      );
+    }
+    await ctx.editMessageText(`${ctx.callbackQuery.message.text}\n\n✅ تم القبول.`);
+  } else {
+    order.status = "rejected";
+    targetUser.history.push(`طلب ${orderId} - مرفوض ❌`);
+    await bot.telegram.sendMessage(order.userId, `❌ تم رفض الطلب (${orderId}). تواصل مع الدعم ${SUPPORT_USERNAME}.`);
+    await ctx.editMessageText(`${ctx.callbackQuery.message.text}\n\n❌ تم الرفض.`);
+  }
+
+  await ctx.answerCbQuery();
+});
+
+bot.on("text", async (ctx) => {
+  const userId = ctx.from.id;
+  const text = (ctx.message.text || "").trim();
+  const session = getSession(userId);
+
+  if (session.step === "waiting_sell_custom_stars") {
+    if (!/^\d+$/.test(text)) {
+      await ctx.reply("❌ أقل كمية للبيع هي 50 نجمة، اكتب 50 أو أكثر");
+      return;
+    }
+    await startSellFlow(ctx, Number(text));
+    return;
+  }
+
+  if (session.step === "waiting_buy_custom_stars") {
+    if (!/^\d+$/.test(text) || Number(text) <= 0) {
+      await ctx.reply("❌ اكتب عدداً صحيحاً أكبر من 0.");
+      return;
+    }
+    await startBuyFlow(ctx, Number(text));
+    return;
+  }
+
+  if (session.step === "waiting_sell_wallet") {
+    if (!isValidTonAddress(text)) {
+      await ctx.reply(
+        "❌ عنوان المحفظة غير صحيح. يجب أن يبدأ بـ UQ أو EQ أو 0Q ويكون بطول صحيح. أعد الإدخال:"
+      );
+      return;
+    }
+
+    const user = getUser(userId);
+    user.wallet = text;
+    session.data.sellWallet = text;
+
+    const stars = Number(session.data.sellStars);
+    const payout = fmtUsdt(calcSellUsdt(stars));
+    session.step = "waiting_sell_confirm";
+
+    await ctx.reply(
+      [
+        "📋 ملخص طلب البيع:",
+        `• الكمية: ${stars} نجمة`,
+        `• المستحق: ${payout} USDT (TON)`,
+        `• المحفظة: \`${text}\``,
+        "",
+        "أرسل النجوم عبر Fragment ثم اضغط على الزر بالأسفل للتأكيد:",
+      ].join("\n"),
+      { parse_mode: "Markdown", ...sellConfirmKeyboard(stars) }
+    );
+  }
+});
+
+bot.launch().then(() => {
+  console.log("Telegram Stars Bot is running...");
+});
+
+process.once("SIGINT", () => bot.stop("SIGINT"));
+process.once("SIGTERM", () => bot.stop("SIGTERM"));
