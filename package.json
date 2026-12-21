@@ -1,13 +1,11 @@
 {
-  "name": "telegram-stars-bot",
+  "name": "starsbridge-bot",
   "version": "1.0.0",
-  "description": "بوت بيع و شراء نجوم تلجرام ⭐",
   "type": "module",
   "scripts": {
     "start": "node telegram-stars-bot.mjs"
   },
   "dependencies": {
-    "dotenv": "^16.4.7",
     "telegraf": "^4.16.3"
   },
   "engines": {
