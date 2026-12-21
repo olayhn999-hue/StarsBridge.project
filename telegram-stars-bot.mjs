@@ -143,9 +143,14 @@ function savedWalletKeyboard(stars) {
   ]);
 }
 
-function sellConfirmKeyboard(stars) {
+function sellConfirmKeyboard(stars, payout) {
   return Markup.inlineKeyboard([
-    [Markup.button.callback("✅ أرسلت النجوم عبر Fragment", `sell_sent:${stars}`)],
+    [
+      Markup.button.callback(
+        `💳 ادفع ${stars} ⭐ وخوذ ${payout} USDT (TON)`,
+        `sell_sent:${stars}`
+      ),
+    ],
     [
       Markup.button.callback("تغيير المحفظة", "sell_change_wallet"),
       Markup.button.callback("القائمة الرئيسية", "main_menu"),
@@ -153,9 +158,14 @@ function sellConfirmKeyboard(stars) {
   ]);
 }
 
-function buyConfirmKeyboard(stars) {
+function buyConfirmKeyboard(stars, cost) {
   return Markup.inlineKeyboard([
-    [Markup.button.callback("✅ أرسلت USDT (TON)", `buy_paid:${stars}`)],
+    [
+      Markup.button.callback(
+        `💳 ادفع ${cost} USDT (TON) وخوذ ${stars} ⭐`,
+        `buy_paid:${stars}`
+      ),
+    ],
     [Markup.button.callback("القائمة الرئيسية", "main_menu")],
   ]);
 }
@@ -232,13 +242,12 @@ async function startSellFlow(ctx, stars) {
     session.step = "waiting_saved_wallet_choice";
     await ctx.reply(
       [
-        `بيع ${stars} نجمة / تاخذ ${payout} USDT (TON)`,
+        `بيع ${stars} نجمة`,
+        `تاخذ ${payout} USDT (TON)`,
         `مستواك: ${levelInfo.name} (+${levelInfo.sellBonusPct}% مكافأة بيع)`,
         "",
         "عنوان محفظتك المحفوظ USDT (TON):",
         `\`${user.wallet}\``,
-        "",
-        "تحب تستعملو مباشرة ولا تبدّلو؟",
       ].join("\n"),
       { parse_mode: "Markdown", ...savedWalletKeyboard(stars) }
     );
@@ -247,7 +256,12 @@ async function startSellFlow(ctx, stars) {
 
   session.step = "waiting_sell_wallet";
   await ctx.reply(
-    `بيع ${stars} نجمة / تاخذ ${payout} USDT (TON)\n\nأرسل الآن عنوان محفظتك USDT (TON) — يجب أن يبدأ بـ UQ أو EQ أو 0Q:`
+    [
+      `بيع ${stars} نجمة`,
+      `تاخذ ${payout} USDT (TON)`,
+      "",
+      "أرسل الآن عنوان محفظتك USDT (TON) — يجب أن يبدأ بـ UQ أو EQ أو 0Q:",
+    ].join("\n")
   );
 }
 
@@ -277,7 +291,7 @@ async function startBuyFlow(ctx, stars) {
     ].join("\n"),
     {
       parse_mode: "Markdown",
-      ...buyConfirmKeyboard(stars),
+      ...buyConfirmKeyboard(stars, cost),
     }
   );
 }
@@ -416,14 +430,13 @@ bot.action(/^use_saved_wallet:(\d+)$/, async (ctx) => {
   await ctx.answerCbQuery();
   await ctx.reply(
     [
-      "📋 ملخص طلب البيع:",
-      `• الكمية: ${stars} نجمة`,
-      `• المستحق: ${payout} USDT (TON)`,
-      `• المحفظة المحفوظة: \`${user.wallet}\``,
+      `بيع ${stars} نجمة`,
+      `تاخذ ${payout} USDT (TON)`,
+      `المحفظة المحفوظة: \`${user.wallet}\``,
       "",
       "أرسل النجوم عبر Fragment ثم اضغط على الزر بالأسفل للتأكيد:",
     ].join("\n"),
-    { parse_mode: "Markdown", ...sellConfirmKeyboard(stars) }
+    { parse_mode: "Markdown", ...sellConfirmKeyboard(stars, payout) }
   );
 });
 
@@ -616,14 +629,13 @@ bot.on("text", async (ctx) => {
 
     await ctx.reply(
       [
-        "📋 ملخص طلب البيع:",
-        `• الكمية: ${stars} نجمة`,
-        `• المستحق: ${payout} USDT (TON)`,
-        `• المحفظة: \`${text}\``,
+        `بيع ${stars} نجمة`,
+        `تاخذ ${payout} USDT (TON)`,
+        `المحفظة: \`${text}\``,
         "",
         "أرسل النجوم عبر Fragment ثم اضغط على الزر بالأسفل للتأكيد:",
       ].join("\n"),
-      { parse_mode: "Markdown", ...sellConfirmKeyboard(stars) }
+      { parse_mode: "Markdown", ...sellConfirmKeyboard(stars, payout) }
     );
   }
 });
