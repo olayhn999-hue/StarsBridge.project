@@ -1,13 +1,15 @@
 import { Telegraf, Markup } from "telegraf";
-import "dotenv/config";
 
-const BOT_TOKEN = process.env.BOT_TOKEN;
-const ADMIN_ID = Number(process.env.ADMIN_ID || "0");
-const SUPPORT_USERNAME = process.env.SUPPORT_USERNAME || "@Litefor2k27";
-const BOT_TON_WALLET = process.env.BOT_TON_WALLET || "UQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c";
+const BOT_TOKEN = (process.env.BOT_TOKEN || "").trim();
+const ADMIN_ID = Number((process.env.ADMIN_ID || "0").trim()) || 0;
+const SUPPORT_USERNAME = (process.env.SUPPORT_USERNAME || "@Litefor2k27").trim();
+const BOT_TON_WALLET = (
+  process.env.BOT_TON_WALLET || "UQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c"
+).trim();
 
 if (!BOT_TOKEN) {
-  throw new Error("BOT_TOKEN is missing in environment variables.");
+  console.error("ERROR: BOT_TOKEN is missing in Railway Variables.");
+  process.exit(1);
 }
 
 const MIN_SELL_STARS = 50;
@@ -148,6 +150,10 @@ function buyMenuText(user) {
 }
 
 const bot = new Telegraf(BOT_TOKEN);
+
+bot.catch((err) => {
+  console.error("Bot error:", err);
+});
 
 async function startSellFlow(ctx, stars) {
   if (!Number.isInteger(stars) || stars < MIN_SELL_STARS) {
@@ -328,3 +334,148 @@ bot.action(/^sell_sent:(\d+)$/, async (ctx) => {
 bot.action(/^buy_paid:(\d+)$/, async (ctx) => {
   const stars = Number(ctx.match[1]);
   const userId = ctx.from.id;
+  const user = getUser(userId);
+  const cost = fmtUsdt(calcBuyUsdt(stars));
+
+  const orderId = `BUY_${userId}_${Date.now()}`;
+  orders.set(orderId, {
+    id: orderId,
+    type: "buy",
+    userId,
+    username: ctx.from.username || "",
+    stars,
+    usdt: Number(cost),
+    status: "pending",
+  });
+
+  user.history.push(`شراء ${stars} ⭐ (${cost} USDT) - قيد المراجعة`);
+  clearSession(userId);
+
+  await ctx.editMessageText(
+    `⏳ تم تسجيل طلب الشراء (${orderId}) لـ ${stars} نجمة مقابل ${cost} USDT (TON).\nسيتم إرسال النجوم فور تأكيد التحويل.`
+  );
+
+  if (ADMIN_ID) {
+    await bot.telegram.sendMessage(
+      ADMIN_ID,
+      [
+        `🔔 طلب شراء جديد (${orderId})`,
+        `المستخدم: ${userId} (@${ctx.from.username || "none"})`,
+        `النجوم: ${stars} ⭐`,
+        `المبلغ: ${cost} USDT (TON)`,
+      ].join("\n"),
+      adminOrderKeyboard(orderId)
+    );
+  }
+
+  await ctx.answerCbQuery();
+});
+
+bot.action(/^admin_(approve|reject):(.+)$/, async (ctx) => {
+  if (ctx.from.id !== ADMIN_ID) {
+    await ctx.answerCbQuery("غير مسموح.", { show_alert: true });
+    return;
+  }
+
+  const decision = ctx.match[1];
+  const orderId = ctx.match[2];
+  const order = orders.get(orderId);
+
+  if (!order || order.status !== "pending") {
+    await ctx.answerCbQuery("الطلب غير موجود أو تمت معالجته.");
+    return;
+  }
+
+  const targetUser = getUser(order.userId);
+
+  if (decision === "approve") {
+    order.status = "approved";
+    if (order.type === "sell") {
+      targetUser.starsSold += order.stars;
+      targetUser.balanceUsdt = Number((targetUser.balanceUsdt + order.usdt).toFixed(4));
+      targetUser.history.push(`بيع ${order.stars} ⭐ (${order.usdt} USDT) - مكتمل ✅`);
+      await bot.telegram.sendMessage(
+        order.userId,
+        `✅ تم قبول طلب البيع (${orderId}) وتحويل ${order.usdt} USDT (TON) إلى محفظتك.`
+      );
+    } else {
+      targetUser.starsBought += order.stars;
+      targetUser.history.push(`شراء ${order.stars} ⭐ (${order.usdt} USDT) - مكتمل ✅`);
+      await bot.telegram.sendMessage(
+        order.userId,
+        `✅ تم قبول طلب الشراء (${orderId}) وإرسال ${order.stars} نجمة إلى حسابك.`
+      );
+    }
+    await ctx.editMessageText(`${ctx.callbackQuery.message.text}\n\n✅ تم القبول.`);
+  } else {
+    order.status = "rejected";
+    targetUser.history.push(`طلب ${orderId} - مرفوض ❌`);
+    await bot.telegram.sendMessage(
+      order.userId,
+      `❌ تم رفض الطلب (${orderId}). تواصل مع الدعم ${SUPPORT_USERNAME}.`
+    );
+    await ctx.editMessageText(`${ctx.callbackQuery.message.text}\n\n❌ تم الرفض.`);
+  }
+
+  await ctx.answerCbQuery();
+});
+
+bot.on("text", async (ctx) => {
+  const userId = ctx.from.id;
+  const text = (ctx.message.text || "").trim();
+  const session = getSession(userId);
+
+  if (session.step === "waiting_sell_custom_stars") {
+    if (!/^\d+$/.test(text)) {
+      await ctx.reply("❌ أقل كمية للبيع هي 50 نجمة، اكتب 50 أو أكثر");
+      return;
+    }
+    await startSellFlow(ctx, Number(text));
+    return;
+  }
+
+  if (session.step === "waiting_buy_custom_stars") {
+    if (!/^\d+$/.test(text) || Number(text) <= 0) {
+      await ctx.reply("❌ اكتب عدداً صحيحاً أكبر من 0.");
+      return;
+    }
+    await startBuyFlow(ctx, Number(text));
+    return;
+  }
+
+  if (session.step === "waiting_sell_wallet") {
+    if (!isValidTonAddress(text)) {
+      await ctx.reply(
+        "❌ عنوان المحفظة غير صحيح. يجب أن يبدأ بـ UQ أو EQ أو 0Q ويكون بطول صحيح. أعد الإدخال:"
+      );
+      return;
+    }
+
+    const user = getUser(userId);
+    user.wallet = text;
+    session.data.sellWallet = text;
+
+    const stars = Number(session.data.sellStars);
+    const payout = fmtUsdt(calcSellUsdt(stars));
+    session.step = "waiting_sell_confirm";
+
+    await ctx.reply(
+      [
+        "📋 ملخص طلب البيع:",
+        `• الكمية: ${stars} نجمة`,
+        `• المستحق: ${payout} USDT (TON)`,
+        `• المحفظة: \`${text}\``,
+        "",
+        "أرسل النجوم عبر Fragment ثم اضغط على الزر بالأسفل للتأكيد:",
+      ].join("\n"),
+      { parse_mode: "Markdown", ...sellConfirmKeyboard(stars) }
+    );
+  }
+});
+
+bot.launch().then(() => {
+  console.log("StarsBridge bot is running...");
+});
+
+process.once("SIGINT", () => bot.stop("SIGINT"));
+process.once("SIGTERM", () => bot.stop("SIGTERM"));
