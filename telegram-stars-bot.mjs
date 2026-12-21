@@ -17,6 +17,14 @@ const SELL_RATE_PER_100 = 1.5; // USDT (TON) per 100 stars
 const BUY_RATE_PER_100 = 1.5;  // USDT (TON) per 100 stars
 const TON_ADDR_REGEX = /^(UQ|EQ|0Q)[A-Za-z0-9_-]{46}$/;
 
+const LEVELS = [
+  { name: "مبتدئ", minStars: 0, sellBonusPct: 0, buyDiscountPct: 0 },
+  { name: "برونزي 🥉", minStars: 500, sellBonusPct: 1, buyDiscountPct: 0 },
+  { name: "فضي 🥈", minStars: 2000, sellBonusPct: 2, buyDiscountPct: 1 },
+  { name: "ذهبي 🥇", minStars: 5000, sellBonusPct: 3.5, buyDiscountPct: 2 },
+  { name: "VIP 💎", minStars: 15000, sellBonusPct: 5, buyDiscountPct: 3 },
+];
+
 const users = new Map();
 const sessions = new Map();
 const orders = new Map();
@@ -46,12 +54,38 @@ function clearSession(userId) {
   sessions.set(userId, { step: null, data: {} });
 }
 
-function calcSellUsdt(stars) {
-  return Number(((stars / 100) * SELL_RATE_PER_100).toFixed(4));
+function getLevelInfo(user) {
+  const totalVolume = (user.starsSold || 0) + (user.starsBought || 0);
+  let current = LEVELS[0];
+  let next = null;
+
+  for (let i = 0; i < LEVELS.length; i++) {
+    if (totalVolume >= LEVELS[i].minStars) {
+      current = LEVELS[i];
+      next = LEVELS[i + 1] || null;
+    }
+  }
+  return { current, next, totalVolume };
 }
 
-function calcBuyUsdt(stars) {
-  return Number(((stars / 100) * BUY_RATE_PER_100).toFixed(4));
+function syncUserLevel(user) {
+  const { current } = getLevelInfo(user);
+  user.level = current.name;
+  return current;
+}
+
+function calcSellUsdtForUser(stars, user) {
+  const { current } = getLevelInfo(user);
+  const base = (stars / 100) * SELL_RATE_PER_100;
+  const bonus = base * (current.sellBonusPct / 100);
+  return Number((base + bonus).toFixed(4));
+}
+
+function calcBuyUsdtForUser(stars, user) {
+  const { current } = getLevelInfo(user);
+  const base = (stars / 100) * BUY_RATE_PER_100;
+  const discount = base * (current.buyDiscountPct / 100);
+  return Number((base - discount).toFixed(4));
 }
 
 function fmtUsdt(val) {
@@ -67,14 +101,18 @@ function mainReplyKeyboard() {
   return Markup.keyboard([
     ["/start"],
     ["بيع النجوم 💰", "شراء النجوم ⭐", "رصيدي 💳"],
+    ["المستويات 🏆", "الدعم 🛠️"],
   ])
     .resize()
     .persistent();
 }
 
-function buildGridKeyboard(prefix) {
+function buildGridKeyboard(prefix, user) {
   const presets = [50, 100, 200, 500, 1000];
-  const calcFn = prefix === "sell" ? calcSellUsdt : calcBuyUsdt;
+  const calcFn =
+    prefix === "sell"
+      ? (stars) => calcSellUsdtForUser(stars, user)
+      : (stars) => calcBuyUsdtForUser(stars, user);
 
   const rows = [];
   for (let i = 0; i < presets.length; i += 2) {
@@ -95,6 +133,16 @@ function buildGridKeyboard(prefix) {
   return Markup.inlineKeyboard(rows);
 }
 
+function savedWalletKeyboard(stars) {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback("✅ استخدام العنوان المحفوظ", `use_saved_wallet:${stars}`)],
+    [
+      Markup.button.callback("تغيير المحفظة ✏️", "sell_change_wallet"),
+      Markup.button.callback("القائمة الرئيسية", "main_menu"),
+    ],
+  ]);
+}
+
 function sellConfirmKeyboard(stars) {
   return Markup.inlineKeyboard([
     [Markup.button.callback("✅ أرسلت النجوم عبر Fragment", `sell_sent:${stars}`)],
@@ -112,6 +160,14 @@ function buyConfirmKeyboard(stars) {
   ]);
 }
 
+function supportKeyboard() {
+  const cleanUser = SUPPORT_USERNAME.replace(/^@/, "");
+  return Markup.inlineKeyboard([
+    [Markup.button.url("💬 مراسلة الدعم", `https://t.me/${cleanUser}`)],
+    [Markup.button.callback("القائمة الرئيسية", "main_menu")],
+  ]);
+}
+
 function adminOrderKeyboard(orderId) {
   return Markup.inlineKeyboard([
     [
@@ -122,6 +178,7 @@ function adminOrderKeyboard(orderId) {
 }
 
 function startText(user) {
+  syncUserLevel(user);
   return [
     "✅ مريقـل ! رجعت مرحبا بيك",
     `مستواك: ${user.level}`,
@@ -130,21 +187,23 @@ function startText(user) {
 }
 
 function sellMenuText(user) {
+  const levelInfo = syncUserLevel(user);
   return [
     "⭐ بيع نجومك",
     `مستواك: ${user.level}`,
     `ميزتك: $${fmtUsdt(user.balanceUsdt)}`,
-    `100 ⭐ = ${fmtUsdt(SELL_RATE_PER_100)} USDT (TON)`,
+    `100 ⭐ = ${fmtUsdt(SELL_RATE_PER_100)} USDT (TON) (+${levelInfo.sellBonusPct}% مكافأة)`,
     `أقل كمية للبيع: ${MIN_SELL_STARS} نجمة`,
   ].join("\n");
 }
 
 function buyMenuText(user) {
+  const levelInfo = syncUserLevel(user);
   return [
     "⭐ شراء النجوم",
     `مستواك: ${user.level}`,
     `ميزتك: $${fmtUsdt(user.balanceUsdt)}`,
-    `100 ⭐ = ${fmtUsdt(BUY_RATE_PER_100)} USDT (TON)`,
+    `100 ⭐ = ${fmtUsdt(BUY_RATE_PER_100)} USDT (TON) (-${levelInfo.buyDiscountPct}% خصم)`,
     "1 نجمة = 0.015$",
   ].join("\n");
 }
@@ -162,12 +221,31 @@ async function startSellFlow(ctx, stars) {
   }
 
   const userId = ctx.from.id;
+  const user = getUser(userId);
+  const levelInfo = syncUserLevel(user);
   const session = getSession(userId);
-  const payout = fmtUsdt(calcSellUsdt(stars));
+  const payout = fmtUsdt(calcSellUsdtForUser(stars, user));
 
-  session.step = "waiting_sell_wallet";
   session.data = { sellStars: stars, sellUsdt: payout };
 
+  if (user.wallet && isValidTonAddress(user.wallet)) {
+    session.step = "waiting_saved_wallet_choice";
+    await ctx.reply(
+      [
+        `بيع ${stars} نجمة / تاخذ ${payout} USDT (TON)`,
+        `مستواك: ${levelInfo.name} (+${levelInfo.sellBonusPct}% مكافأة بيع)`,
+        "",
+        "عنوان محفظتك المحفوظ USDT (TON):",
+        `\`${user.wallet}\``,
+        "",
+        "تحب تستعملو مباشرة ولا تبدّلو؟",
+      ].join("\n"),
+      { parse_mode: "Markdown", ...savedWalletKeyboard(stars) }
+    );
+    return;
+  }
+
+  session.step = "waiting_sell_wallet";
   await ctx.reply(
     `بيع ${stars} نجمة / تاخذ ${payout} USDT (TON)\n\nأرسل الآن عنوان محفظتك USDT (TON) — يجب أن يبدأ بـ UQ أو EQ أو 0Q:`
   );
@@ -180,8 +258,10 @@ async function startBuyFlow(ctx, stars) {
   }
 
   const userId = ctx.from.id;
+  const user = getUser(userId);
+  syncUserLevel(user);
   const session = getSession(userId);
-  const cost = fmtUsdt(calcBuyUsdt(stars));
+  const cost = fmtUsdt(calcBuyUsdtForUser(stars, user));
 
   session.step = "waiting_buy_confirm";
   session.data = { buyStars: stars, buyUsdt: cost };
@@ -211,18 +291,19 @@ bot.start(async (ctx) => {
 bot.hears("بيع النجوم 💰", async (ctx) => {
   clearSession(ctx.from.id);
   const user = getUser(ctx.from.id);
-  await ctx.reply(sellMenuText(user), buildGridKeyboard("sell"));
+  await ctx.reply(sellMenuText(user), buildGridKeyboard("sell", user));
 });
 
 bot.hears("شراء النجوم ⭐", async (ctx) => {
   clearSession(ctx.from.id);
   const user = getUser(ctx.from.id);
-  await ctx.reply(buyMenuText(user), buildGridKeyboard("buy"));
+  await ctx.reply(buyMenuText(user), buildGridKeyboard("buy", user));
 });
 
 bot.hears("رصيدي 💳", async (ctx) => {
   clearSession(ctx.from.id);
   const user = getUser(ctx.from.id);
+  syncUserLevel(user);
   const walletDisplay = user.wallet || "غير مسجلة";
   const recent = user.history.slice(-5);
   const historyText = recent.length ? recent.map((x) => `• ${x}`).join("\n") : "لا توجد عمليات بعد.";
@@ -239,6 +320,46 @@ bot.hears("رصيدي 💳", async (ctx) => {
       historyText,
     ].join("\n"),
     { parse_mode: "Markdown", ...mainReplyKeyboard() }
+  );
+});
+
+bot.hears("المستويات 🏆", async (ctx) => {
+  clearSession(ctx.from.id);
+  const user = getUser(ctx.from.id);
+  const { current, next, totalVolume } = getLevelInfo(user);
+  syncUserLevel(user);
+
+  const lines = LEVELS.map((lvl) => {
+    const mark = lvl.name === current.name ? "👉 " : "• ";
+    return `${mark}${lvl.name}: من ${lvl.minStars} ⭐ | مكافأة بيع +${lvl.sellBonusPct}% | خصم شراء -${lvl.buyDiscountPct}%`;
+  });
+
+  const nextLine = next
+    ? `باقي ليك ${Math.max(0, next.minStars - totalVolume)} ⭐ باش توصل لـ ${next.name}`
+    : "وصلت لأعلى مستوى في البوت 👑";
+
+  await ctx.reply(
+    [
+      "🏆 نظام المستويات",
+      `مستواك الحالي: ${current.name}`,
+      `مجموع نشاطك: ${totalVolume} ⭐`,
+      nextLine,
+      "",
+      ...lines,
+    ].join("\n"),
+    mainReplyKeyboard()
+  );
+});
+
+bot.hears("الدعم 🛠️", async (ctx) => {
+  clearSession(ctx.from.id);
+  await ctx.reply(
+    [
+      "🛠️ الدعم الفني",
+      `حساب الدعم: ${SUPPORT_USERNAME}`,
+      "إذا عندك مشكلة في التحويل أو طلب معلق، ابعث رقم الطلب (Order ID) مع سكرينشوت.",
+    ].join("\n"),
+    supportKeyboard()
   );
 });
 
@@ -275,10 +396,42 @@ bot.action(/^buy_qty:(\d+)$/, async (ctx) => {
   await startBuyFlow(ctx, stars);
 });
 
+bot.action(/^use_saved_wallet:(\d+)$/, async (ctx) => {
+  const stars = Number(ctx.match[1]);
+  const userId = ctx.from.id;
+  const user = getUser(userId);
+  const session = getSession(userId);
+
+  if (!user.wallet || !isValidTonAddress(user.wallet)) {
+    session.step = "waiting_sell_wallet";
+    await ctx.answerCbQuery();
+    await ctx.reply("❌ ما فمّاش عنوان محفوظ صالح. أرسل عنوان محفظتك USDT (TON):");
+    return;
+  }
+
+  const payout = fmtUsdt(calcSellUsdtForUser(stars, user));
+  session.data = { sellStars: stars, sellUsdt: payout, sellWallet: user.wallet };
+  session.step = "waiting_sell_confirm";
+
+  await ctx.answerCbQuery();
+  await ctx.reply(
+    [
+      "📋 ملخص طلب البيع:",
+      `• الكمية: ${stars} نجمة`,
+      `• المستحق: ${payout} USDT (TON)`,
+      `• المحفظة المحفوظة: \`${user.wallet}\``,
+      "",
+      "أرسل النجوم عبر Fragment ثم اضغط على الزر بالأسفل للتأكيد:",
+    ].join("\n"),
+    { parse_mode: "Markdown", ...sellConfirmKeyboard(stars) }
+  );
+});
+
 bot.action("sell_change_wallet", async (ctx) => {
   const session = getSession(ctx.from.id);
+  const user = getUser(ctx.from.id);
   const stars = Number(session.data.sellStars || MIN_SELL_STARS);
-  const payout = fmtUsdt(calcSellUsdt(stars));
+  const payout = fmtUsdt(calcSellUsdtForUser(stars, user));
   session.step = "waiting_sell_wallet";
   await ctx.reply(
     `بيع ${stars} نجمة / تاخذ ${payout} USDT (TON)\nأرسل عنوان محفظتك الجديد USDT (TON) الذي يبدأ بـ UQ أو EQ أو 0Q:`
@@ -292,7 +445,7 @@ bot.action(/^sell_sent:(\d+)$/, async (ctx) => {
   const user = getUser(userId);
   const session = getSession(userId);
   const wallet = session.data.sellWallet || user.wallet || "غير محددة";
-  const payout = fmtUsdt(calcSellUsdt(stars));
+  const payout = fmtUsdt(calcSellUsdtForUser(stars, user));
 
   const orderId = `SELL_${userId}_${Date.now()}`;
   orders.set(orderId, {
@@ -335,7 +488,7 @@ bot.action(/^buy_paid:(\d+)$/, async (ctx) => {
   const stars = Number(ctx.match[1]);
   const userId = ctx.from.id;
   const user = getUser(userId);
-  const cost = fmtUsdt(calcBuyUsdt(stars));
+  const cost = fmtUsdt(calcBuyUsdtForUser(stars, user));
 
   const orderId = `BUY_${userId}_${Date.now()}`;
   orders.set(orderId, {
@@ -394,6 +547,7 @@ bot.action(/^admin_(approve|reject):(.+)$/, async (ctx) => {
       targetUser.starsSold += order.stars;
       targetUser.balanceUsdt = Number((targetUser.balanceUsdt + order.usdt).toFixed(4));
       targetUser.history.push(`بيع ${order.stars} ⭐ (${order.usdt} USDT) - مكتمل ✅`);
+      syncUserLevel(targetUser);
       await bot.telegram.sendMessage(
         order.userId,
         `✅ تم قبول طلب البيع (${orderId}) وتحويل ${order.usdt} USDT (TON) إلى محفظتك.`
@@ -401,6 +555,7 @@ bot.action(/^admin_(approve|reject):(.+)$/, async (ctx) => {
     } else {
       targetUser.starsBought += order.stars;
       targetUser.history.push(`شراء ${order.stars} ⭐ (${order.usdt} USDT) - مكتمل ✅`);
+      syncUserLevel(targetUser);
       await bot.telegram.sendMessage(
         order.userId,
         `✅ تم قبول طلب الشراء (${orderId}) وإرسال ${order.stars} نجمة إلى حسابك.`
@@ -456,7 +611,7 @@ bot.on("text", async (ctx) => {
     session.data.sellWallet = text;
 
     const stars = Number(session.data.sellStars);
-    const payout = fmtUsdt(calcSellUsdt(stars));
+    const payout = fmtUsdt(calcSellUsdtForUser(stars, user));
     session.step = "waiting_sell_confirm";
 
     await ctx.reply(
