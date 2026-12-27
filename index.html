@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>Бриллиант 💎 — Telegram Mini App</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { --bg:#0b101b; --card:#141b2a; --line:#243047; --text:#f8fafc; --muted:#94a3b8; --gold:#f59e0b; --grad:linear-gradient(90deg,#f5b651,#f0599c,#49e0b8); }
+    * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,sans-serif; }
+    body { background:var(--bg); color:var(--text); padding:14px 14px 80px; max-width:480px; margin:0 auto; }
+    .hdr { display:flex; justify-content:space-between; align-items:center; padding-bottom:12px; border-bottom:1px solid var(--line); margin-bottom:12px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+    .btn { width:100%; border:0; border-radius:12px; padding:12px; font-weight:700; color:#0b101b; background:var(--grad); cursor:pointer; }
+    .tabs { position:fixed; bottom:0; left:0; right:0; background:#0b101bee; border-top:1px solid var(--line); display:flex; justify-content:center; }
+    .tabs-in { width:100%; max-width:480px; display:flex; }
+    .tab { flex:1; text-align:center; padding:12px 4px; font-size:12px; color:var(--muted); background:none; border:0; cursor:pointer; }
+    .tab.active { color:var(--gold); font-weight:700; }
+    .hidden { display:none !important; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <strong>Бриллиант 💎</strong>
+    <span id="roleBadge" style="font-size:11px;color:#94a3b8">Guest</span>
+  </div>
+  <div class="card" id="homeBox">
+    <h2 style="font-size:18px;margin-bottom:6px">BRILLIANT</h2>
+    <p style="font-size:12px;color:#94a3b8;margin-bottom:10px">Stars, tasks &amp; fast payouts • Convert min 300 ★</p>
+    <div style="font-size:22px;font-weight:800;margin-bottom:8px"><span id="starsVal">0</span> ★ • $<span id="usdVal">0.00</span></div>
+    <button class="btn" onclick="openBackendNote()">Deposit / Convert</button>
+  </div>
+  <div class="card hidden" id="adminTabBox">
+    <h3 style="font-size:15px;color:#f59e0b;margin-bottom:6px">Admin Control (Private)</h3>
+    <p style="font-size:12px;color:#94a3b8;margin-bottom:10px">Visible strictly to verified ADMIN_IDS.</p>
+    <a class="btn" style="display:block;text-align:center;text-decoration:none" href="./admin.html">Open Standalone admin.html</a>
+  </div>
+  <div class="tabs">
+    <div class="tabs-in" id="navRow">
+      <button class="tab active" onclick="showTab('home')">Home</button>
+      <button class="tab" onclick="showTab('tasks')">Tasks</button>
+      <button class="tab" onclick="showTab('invest')">Invest</button>
+      <button class="tab" onclick="showTab('withdraw')">Withdraw</button>
+      <button class="tab hidden" id="adminNavBtn" onclick="showTab('admin')">Admin</button>
+    </div>
+  </div>
+  <script>
+    const BACKEND = "https://for-profit-production.up.railway.app";
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+    async function boot() {
+      try {
+        const res = await fetch(BACKEND + "/api/balance", {
+          headers: tg && tg.initData ? { "X-Telegram-Init-Data": tg.initData } : {}
+        });
+        if (!res.ok) return;
+        const d = await res.json();
+        document.getElementById("starsVal").textContent = d.user.stars;
+        document.getElementById("usdVal").textContent = (d.user.withdrawable_usd || 0).toFixed(2);
+        document.getElementById("roleBadge").textContent = d.user.first_name || "User";
+        // 5th Admin tab strictly gated by server is_admin flag
+        if (d.user.is_admin === true) {
+          document.getElementById("adminNavBtn").classList.remove("hidden");
+        }
+      } catch (e) {}
+    }
+    function showTab(name) {
+      document.getElementById("adminTabBox").classList.toggle("hidden", name !== "admin");
+      document.getElementById("homeBox").classList.toggle("hidden", name === "admin");
+    }
+    function openBackendNote() { alert("Connect BACKEND_URL and BOT_TOKEN on Railway to enable live Telegram Stars invoices."); }
+    boot();
+  </script>
+</body>
+</html>
