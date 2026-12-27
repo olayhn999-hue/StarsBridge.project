@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>Бриллиант — تطبيق الأدمن المصغّر</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,sans-serif; }
+    body { background:#0b101b; color:#f8fafc; padding:16px; max-width:560px; margin:0 auto; }
+    .card { background:#141b2a; border:1px solid #243047; border-radius:16px; padding:16px; margin-bottom:12px; }
+    .err { color:#f87171; background:#2a1518; border-color:#7f1d1d; text-align:center; }
+    .tabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
+    .btn { border:1px solid #243047; border-radius:12px; padding:10px; font-weight:700; font-size:12px; cursor:pointer; background:#0b101b; color:#cbd5e1; }
+    .btn-real { background:#10261b; border-color:#22c55e; color:#22c55e; }
+    .btn-mock { background:#2b2212; border-color:#f59e0b; color:#f59e0b; }
+    .grad { background:linear-gradient(90deg,#f5b651,#f0599c,#49e0b8); color:#0b101b; border:0; }
+    input,select { width:100%; background:#0b101b; border:1px solid #243047; color:#f8fafc; border-radius:10px; padding:10px; margin-top:8px; }
+    .row { background:#1b2436; border:1px solid #243047; border-radius:12px; padding:12px; margin-top:8px; font-size:12px; }
+    .hidden { display:none !important; }
+  </style>
+</head>
+<body>
+  <div class="card err" id="lockedCard">
+    <h1 style="font-size:20px;margin-bottom:8px">غير مصرح بالدخول</h1>
+    <p style="font-size:13px;color:#fca5a5">هذه اللوحة محمية من الخادم وتفتح فقط لمعرفات ADMIN_IDS الموثقة عبر Telegram initData.</p>
+  </div>
+  <div id="adminApp" class="hidden">
+    <div class="card" style="border-color:#f59e0b66">
+      <h1 style="font-size:18px;color:#f59e0b">تطبيق الأدمن المصغّر — Бриллиант</h1>
+      <div class="tabs">
+        <button class="btn btn-real" id="tabReal" onclick="switchMode('real')">السحب الحقيقي</button>
+        <button class="btn" id="tabMock" onclick="switchMode('mock')">إيداع وسحب وهمي</button>
+      </div>
+    </div>
+    <div id="realSec" class="card">
+      <h2 style="font-size:14px;color:#22c55e">طلبات السحب الحقيقي و VIP (للموافقة)</h2>
+      <div id="realList"></div>
+    </div>
+    <div id="mockSec" class="hidden">
+      <div class="card">
+        <h2 style="font-size:14px;color:#f59e0b">1) إيداع وهمي</h2>
+        <input type="number" id="mockDepAmt" value="500" />
+        <button class="btn grad" style="width:100%;margin-top:8px" onclick="doMockDeposit()">إضافة نجوم وهمية</button>
+      </div>
+      <div class="card">
+        <h2 style="font-size:14px;color:#f59e0b">2) تجربة سحب وهمي</h2>
+        <input type="number" id="mockWdStars" value="300" />
+        <select id="mockWdMethod"><option value="USDT BEP20">USDT BEP20</option><option value="Binance">Binance</option></select>
+        <input type="text" id="mockWdWallet" value="0xTEST...ADMIN_SIM" />
+        <button class="btn btn-mock" style="width:100%;margin-top:8px" onclick="doMockWithdraw()">إرسال تجربة السحب الوهمي</button>
+        <div id="mockList" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const BACKEND = "https://for-profit-production.up.railway.app";
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+    const hdrs = () => ({ "Content-Type":"application/json", ...(tg && tg.initData ? { "X-Telegram-Init-Data": tg.initData } : {}) });
+    function switchMode(m) {
+      document.getElementById("realSec").classList.toggle("hidden", m !== "real");
+      document.getElementById("mockSec").classList.toggle("hidden", m !== "mock");
+      document.getElementById("tabReal").className = "btn " + (m === "real" ? "btn-real" : "");
+      document.getElementById("tabMock").className = "btn " + (m === "mock" ? "btn-mock" : "");
+    }
+    function renderList(elId, rows) {
+      const el = document.getElementById(elId);
+      el.textContent = "";
+      if (!rows || !rows.length) { el.textContent = "لا توجد طلبات."; return; }
+      rows.forEach(r => {
+        const div = document.createElement("div");
+        div.className = "row";
+        div.textContent = r.id + " | @" + r.username + " | $" + Number(r.usd_amount || 0).toFixed(2) + " | " + r.status;
+        el.appendChild(div);
+      });
+    }
+    async function loadAdmin() {
+      try {
+        const res = await fetch(BACKEND + "/api/admin/queues", { headers: hdrs() });
+        if (!res.ok) return;
+        const data = await res.json();
+        document.getElementById("lockedCard").classList.add("hidden");
+        document.getElementById("adminApp").classList.remove("hidden");
+        renderList("realList", data.queues.real_pending || []);
+        renderList("mockList", data.queues.mock_pending || []);
+      } catch (e) {}
+    }
+    async function doMockDeposit() {
+      await fetch(BACKEND + "/api/admin/mock-deposit", { method:"POST", headers: hdrs(), body: JSON.stringify({ amount: Number(document.getElementById("mockDepAmt").value || 500) }) });
+      loadAdmin();
+    }
+    async function doMockWithdraw() {
+      await fetch(BACKEND + "/api/admin/test-withdraw", { method:"POST", headers: hdrs(), body: JSON.stringify({ stars_amount: Number(document.getElementById("mockWdStars").value || 300), method: document.getElementById("mockWdMethod").value, wallet: document.getElementById("mockWdWallet").value }) });
+      loadAdmin();
+    }
+    loadAdmin();
+  </script>
+</body>
+</html>
